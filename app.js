@@ -72,6 +72,8 @@ function open(m) {
   photo = m?.photo || "";
   id = m?.id || crypto.randomUUID();
   editing = !!m;
+  $("viewPublic").hidden = !editing;
+  $("viewPublic").href = url(id);
   fields.member_number.readOnly = editing;
   fields.issued_on.value = new Date().toLocaleDateString("sv-SE", {
     timeZone: "America/Lima",
@@ -154,6 +156,8 @@ form.onsubmit = run(async () => {
     render();
     if (id === uid && JSON.stringify(current()) === JSON.stringify(m)) {
       editing = true;
+      $("viewPublic").hidden = false;
+      $("viewPublic").href = url(uid);
       fields.member_number.readOnly = true;
       $("save").textContent = "Actualizar membresía";
       $("saved").textContent = demo ? "Solo prueba local" : "Guardada";
@@ -263,14 +267,60 @@ $("logout").onclick = run(async () => {
 });
 async function start() {
   if (location.pathname !== "/") {
+    document.body.classList.add("public-page");
+    document.querySelector("header").innerHTML =
+      '<img src="/spinout.png" width="125" height="30" alt="SpinOut"><span>Verificación de membresía</span>';
+    document.title = "Verificación de membresía · SpinOut";
     const uid = location.pathname.split("/")[2];
     if (!db || !uuid.test(uid || ""))
-      throw Error("Verificación no disponible.");
-    const m = result(await db.rpc("get_spinout_member", { p_id: uid }));
+      throw Error("Enlace inválido. Escanea el QR de la credencial.");
+    notice("Consultando la membresía…");
+    const { data: m, error } = await db.rpc("get_spinout_member", {
+      p_id: uid,
+    });
+    if (error)
+      throw Error(
+        "No pudimos verificar la membresía. Vuelve a cargar esta página.",
+      );
     if (!m) throw Error("Membresía no encontrada.");
-    $("state").textContent = m.member_number + " · " + m.status;
-    await draw(document.querySelector("#verify canvas"), { ...m, email: "" });
+    const active = m.status === "ACTIVA";
+    $("state").classList.toggle("active", active);
+    $("state").textContent = active
+      ? "✓ MEMBRESÍA ACTIVA"
+      : "MEMBRESÍA INACTIVA";
+    $("holder").textContent = m.full_name;
+    $("serial").textContent = m.member_number;
+    $("level").textContent = categories[m.category];
+    $("issued").textContent = new Date(
+      m.issued_on + "T12:00:00Z",
+    ).toLocaleDateString("es-PE", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    const canvas = document.querySelector("#verify canvas");
+    const safe = { ...m, email: "" };
+    await draw(canvas, safe);
+    $("getCard").onclick = run(() => exportCard(canvas, safe, "png"));
+    $("share").onclick = async () => {
+      try {
+        if (navigator.share)
+          await navigator.share({ title: document.title, url: url(m.id) });
+        else {
+          await navigator.clipboard.writeText(url(m.id));
+          $("feedback").textContent = "Enlace copiado";
+        }
+      } catch (e) {
+        if (e.name !== "AbortError") $("feedback").textContent = url(m.id);
+      }
+    };
+    notice("");
     $("verify").hidden = false;
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) location.reload();
+    });
+
     return;
   }
   if (!demo) {

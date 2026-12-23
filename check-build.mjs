@@ -14,6 +14,7 @@ try {
   const id = crypto.randomUUID();
   await page.goto(root + "spinout/" + id);
   await page.waitForSelector("text=Membresía no encontrada.");
+  let status = "INACTIVA";
   await page.route("**/rpc/get_spinout_member", (route) =>
     route.fulfill({
       json: {
@@ -22,7 +23,7 @@ try {
         full_name: "Prueba Local",
         issued_on: "2026-12-22",
         category: "COM",
-        status: "INACTIVA",
+        status,
         city: null,
         photo: null,
       },
@@ -32,6 +33,20 @@ try {
   await page.waitForSelector("#verify");
   assert.match(await page.innerText("#state"), /INACTIVA/);
   assert(!(await page.isVisible("#admin")));
+
+  status = "ACTIVA";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.waitForSelector("#state.active");
+  assert.equal(await page.innerText("#holder"), "Prueba Local");
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click("#getCard"),
+  ]);
+  assert.equal(file.suggestedFilename(), "SO-2026-001-COM.png");
+  if (process.env.CHECK_UI)
+    await page.screenshot({ path: "test-output/public.png", fullPage: true });
   console.log(
     "Login visible, RPC real sin registro y vista pública simulada OK",
   );

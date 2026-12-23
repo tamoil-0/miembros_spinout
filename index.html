@@ -22,9 +22,27 @@
         ><button class="primary">Ingresar</button>
       </form>
       <section id="verify" hidden>
-        <h1>Verificación de membresía</h1>
-        <p id="state"></p>
-        <canvas></canvas>
+        <div class="identity">
+          <div id="state" role="status"></div>
+          <h1 id="holder"></h1>
+          <p id="level"></p>
+          <dl>
+            <div>
+              <dt>N.º de miembro</dt>
+              <dd id="serial"></dd>
+            </div>
+            <div>
+              <dt>Fecha de emisión</dt>
+              <dd id="issued"></dd>
+            </div>
+          </dl>
+          <div class="actions">
+            <button id="share" class="primary">Compartir enlace</button
+            ><button id="getCard">Guardar PNG</button>
+          </div>
+          <p id="feedback" role="status"></p>
+        </div>
+        <canvas aria-label="Credencial de membresía sin correo"></canvas>
       </section>
       <section hidden id="admin">
         <div class="row">
@@ -99,7 +117,9 @@
           <div class="preview">
             <canvas id="card"></canvas>
             <div class="row">
-              <span id="saved">Borrador</span
+              <a hidden target="_blank" rel="noopener" id="viewPublic"
+                >Ver página pública ↗</a
+              ><span id="saved">Borrador</span
               ><button id="png">Descargar PNG</button
               ><button id="pdf">PDF</button>
             </div>

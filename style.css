@@ -174,3 +174,137 @@ a {
     padding-top: 6px;
   }
 }
+
+.public-page {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 78% 20%, #222324, transparent 60%), #0c0d10;
+}
+.public-page header {
+  max-width: 1300px;
+  padding-block: 26px;
+}
+.public-page header span {
+  font-weight: 400;
+}
+.public-page #notice {
+  text-align: center;
+}
+#verify:not([hidden]) {
+  max-width: 1180px;
+  margin: 10vh auto;
+  display: grid;
+  grid-template-columns: 36% 59%;
+  gap: 5%;
+  align-items: center;
+}
+#verify canvas {
+  margin: 0;
+  box-shadow: 0 24px 64px #0006;
+}
+#verify #state {
+  display: inline-block;
+  border-radius: 30px;
+  padding: 8px 14px;
+  background: #352128;
+  color: #ffb8af;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+#verify #state.active {
+  background: #15332a;
+  color: #87efbd;
+}
+#holder {
+  font-size: clamp(28px, 3vw, 46px);
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+  overflow-wrap: anywhere;
+  margin: 22px 0 10px;
+}
+#level {
+  color: #ffd500;
+  font-size: 18px;
+  margin: 0;
+}
+#verify dl {
+  display: flex;
+  gap: 18px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-block: 1px solid #383940;
+  padding: 20px 0;
+  margin: 24px 0;
+}
+#verify dt {
+  font-size: 12px;
+  color: #acadb4;
+}
+#verify dd {
+  font-weight: 700;
+  margin: 5px 0 0;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#feedback {
+  overflow-wrap: anywhere;
+}
+#feedback:empty {
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .public-page header {
+    padding-block: 18px;
+  }
+  .public-page header span {
+    font-size: 11px;
+  }
+  .public-page header img {
+    width: 104px;
+    height: auto;
+  }
+  #verify:not([hidden]) {
+    max-width: 580px;
+    display: flex;
+    flex-direction: column;
+    margin: 30px auto;
+    gap: 22px;
+  }
+  .identity {
+    display: contents;
+  }
+  #holder,
+  #level,
+  #verify dl {
+    margin: 0;
+    text-align: center;
+  }
+  #level {
+    margin-top: -14px;
+    font-size: 16px;
+  }
+  #verify dl {
+    width: 100%;
+    justify-content: space-around;
+    padding: 14px 0;
+    gap: 10px;
+  }
+  #verify dd {
+    font-size: 13px;
+  }
+  .actions {
+    order: 2;
+    width: 100%;
+  }
+  .actions button {
+    flex: auto;
+    min-height: 46px;
+  }
+  #feedback {
+    order: 3;
+  }
+}
