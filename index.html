@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Membresías · SpinOut</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <strong>SpinOut <span>/ Membresías</span></strong
+      ><button hidden id="logout">Cerrar sesión</button>
+    </header>
+    <main>
+      <p id="notice" role="status"></p>
+      <form id="login" hidden>
+        <h1>Acceso administrativo</h1>
+        <label>Correo<input type="email" required name="email" /></label
+        ><label
+          >Contraseña<input type="password" required name="password" /></label
+        ><button class="primary">Ingresar</button>
+      </form>
+      <section id="verify" hidden>
+        <h1>Verificación de membresía</h1>
+        <p id="state"></p>
+        <canvas></canvas>
+      </section>
+      <section hidden id="admin">
+        <div class="row">
+          <h1>Credencial de membresía</h1>
+          <button id="new">+ Nueva credencial</button>
+        </div>
+        <div class="grid">
+          <form id="editor">
+            <label class="wide"
+              >Fotografía<input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                id="photo"
+            /></label>
+            <div class="wide sliders">
+              <label
+                >Zoom<input
+                  type="range"
+                  id="zoom"
+                  min="1"
+                  max="4"
+                  value="1"
+                  step=".01" /></label
+              ><label
+                >Horizontal<input
+                  type="range"
+                  id="x"
+                  min="-100"
+                  max="100"
+                  value="0" /></label
+              ><label
+                >Vertical<input
+                  type="range"
+                  id="y"
+                  min="-100"
+                  max="100"
+                  value="0"
+              /></label>
+            </div>
+            <label class="wide"
+              >Nombre completo<input
+                name="full_name"
+                required
+                minlength="2"
+                maxlength="160"
+            /></label>
+            <label class="wide"
+              >Categoría<select name="category"></select
+            ></label>
+            <label class="wide"
+              >N.º de miembro<input
+                name="member_number"
+                required
+                pattern="SO-[0-9]{4}-[0-9]{3}-COM"
+                placeholder="SO-2026-009-COM"
+            /></label>
+            <label>Emisión<input type="date" required name="issued_on" /></label
+            ><label
+              >Estado<select name="status">
+                <option>ACTIVA</option>
+                <option>INACTIVA</option>
+              </select></label
+            >
+            <label class="wide"
+              >Ciudad y país<input name="city" maxlength="80"
+            /></label>
+            <label class="wide"
+              >Correo<input type="email" name="email" maxlength="150"
+            /></label>
+            <button class="primary wide" id="save">Guardar membresía</button>
+          </form>
+          <div class="preview">
+            <canvas id="card"></canvas>
+            <div class="row">
+              <span id="saved">Borrador</span
+              ><button id="png">Descargar PNG</button
+              ><button id="pdf">PDF</button>
+            </div>
+            <small
+              >El correo se incluye en la descarga privada. La verificación
+              pública lo omite.</small
+            >
+          </div>
+        </div>
+        <div class="row">
+          <h2>Directorio</h2>
+          <button id="excel">Excel</button><button id="zip">ZIP</button
+          ><button id="backup">Respaldo JSON</button
+          ><button id="import">Importar JSON</button
+          ><input hidden id="file" type="file" accept=".json" />
+        </div>
+        <input
+          id="search"
+          placeholder="Buscar por nombre, número, estado o ciudad"
+        />
+        <div id="list"></div>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,176 @@
+﻿* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #0c0d10;
+  color: #f7f7fb;
+  font:
+    14px Poppins,
+    sans-serif;
+  color-scheme: dark;
+  border-top: 4px solid #ffd500;
+}
+header,
+main {
+  padding: 20px 5%;
+  max-width: 1500px;
+  margin: auto;
+}
+header,
+.row,
+.sliders {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+  border-bottom: 1px solid #343539;
+  font-size: 21px;
+  color: #ffd500;
+}
+span,
+small,
+label {
+  color: #babcc7;
+  font-size: 13px;
+}
+h1,
+h2,
+.row span {
+  margin-right: auto;
+}
+h1 {
+  font-size: clamp(22px, 3vw, 32px);
+}
+button,
+input,
+select {
+  font: inherit;
+  border: 1px solid #383940;
+  background: #23252b;
+  color: white;
+  padding: 10px 13px;
+  border-radius: 9px;
+  min-width: 0;
+}
+button {
+  cursor: pointer;
+  font-weight: 700;
+}
+button:hover {
+  border-color: #ffd500;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.primary {
+  background: #ffd500;
+  color: #111;
+}
+input,
+select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  background: #111216;
+  accent-color: #ffd500;
+}
+input[type="range"] {
+  padding: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(335px, 32%) 1fr;
+  gap: 32px;
+  margin: 18px 0 42px;
+}
+form {
+  padding: 22px;
+  background: #191a20;
+  border-radius: 16px;
+}
+#editor {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.wide {
+  grid-column: 1/-1;
+}
+label {
+  min-width: 0;
+  flex: 1;
+}
+.preview {
+  position: sticky;
+  top: 20px;
+  align-self: start;
+  min-width: 0;
+}
+canvas {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  outline: 1px solid #30313a;
+  margin-bottom: 16px;
+}
+small {
+  display: block;
+  margin-top: 14px;
+}
+#notice,
+#state,
+a {
+  color: #ffd500;
+  overflow-wrap: anywhere;
+}
+#login,
+#verify {
+  max-width: 480px;
+  margin: 5vh auto;
+}
+#login input {
+  margin-bottom: 16px;
+}
+#verify {
+  max-width: 1000px;
+}
+#list .row {
+  padding: 15px 0;
+  border-bottom: 1px solid #323338;
+  overflow-wrap: anywhere;
+}
+#list img {
+  width: 48px;
+  border-radius: 50%;
+}
+#list span {
+  flex: 1;
+  min-width: 130px;
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 830px) {
+  .grid {
+    grid-template-columns: 100%;
+    gap: 20px;
+  }
+  .preview {
+    grid-row: 1;
+    position: static;
+  }
+  form {
+    padding: 14px;
+  }
+  button {
+    font-size: 12px;
+  }
+  main {
+    padding-top: 6px;
+  }
+}
