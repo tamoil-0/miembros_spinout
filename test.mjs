@@ -65,7 +65,10 @@ try {
     for (const [k, v] of Object.entries({
       full_name: name,
       city: "Lima, Perú",
-      email: "test@example.org",
+      email:
+        i === 1
+          ? "test@example.org"
+          : "contacto.de.membresia.extra.largo@example.org",
       member_number: "SO-2026-00" + i + "-COM",
     }))
       await page.fill("#editor [name=" + k + "]", v);
@@ -73,6 +76,17 @@ try {
     await page.waitForFunction(
       (n) => document.querySelectorAll("#list a").length === n,
       i,
+    );
+
+    await page.locator("#list button").first().click();
+    await page.waitForFunction(
+      () =>
+        document
+          .getElementById("contactHint")
+          .textContent.includes("Lima, Perú · ") &&
+        document
+          .getElementById("contactHint")
+          .textContent.includes("@example.org"),
     );
     urls.push(await page.locator("#list a").first().getAttribute("href"));
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));

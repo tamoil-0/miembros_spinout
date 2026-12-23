@@ -26,6 +26,7 @@
           <div id="state" role="status"></div>
           <h1 id="holder"></h1>
           <p id="level"></p>
+          <p hidden id="publicCity"></p>
           <dl>
             <div>
               <dt>N.º de miembro</dt>
@@ -107,10 +108,19 @@
               </select></label
             >
             <label class="wide"
-              >Ciudad y país<input name="city" maxlength="80"
+              >Ciudad y país<input
+                name="city"
+                autocomplete="off"
+                placeholder="Lima, Perú"
+                maxlength="80"
             /></label>
             <label class="wide"
-              >Correo<input type="email" name="email" maxlength="150"
+              >Correo<input
+                type="email"
+                name="email"
+                autocomplete="off"
+                placeholder="nombre@ejemplo.org"
+                maxlength="150"
             /></label>
             <button class="primary wide" id="save">Guardar membresía</button>
           </form>
@@ -123,9 +133,10 @@
               ><button id="png">Descargar PNG</button
               ><button id="pdf">PDF</button>
             </div>
-            <small
-              >El correo se incluye en la descarga privada. La verificación
-              pública lo omite.</small
+            <small id="contactHint"></small
+            ><small
+              >El PNG y el PDF del panel incluyen los datos de contacto
+              ingresados. El QR solo muestra la ciudad.</small
             >
           </div>
         </div>

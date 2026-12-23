@@ -78,15 +78,16 @@ export async function draw(c, m) {
   g.beginPath();
   g.arc(368 - g.measureText(m.status).width, 437, 6, 0, 7);
   g.fill();
-  label(
-    [m.city, m.email].filter(Boolean).join(" · "),
-    216,
-    493.9,
-    352,
-    13,
-    false,
-    "center",
+
+  const contact = [m.city?.trim(), m.email?.trim()].filter(Boolean);
+  g.font = "400 13px Poppins";
+  const line = contact.join(" · ");
+  const lines = g.measureText(line).width <= 324 ? [line] : contact;
+  const start = lines.length === 2 ? 486 : 493.9;
+  lines.forEach((text, i) =>
+    label(text, 216, start + i * 21, 324, 13, false, "center"),
   );
+
   g.save();
   g.beginPath();
   g.arc(216.34, 184.88, 108.18, 0, 7);

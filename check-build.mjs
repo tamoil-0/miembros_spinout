@@ -14,6 +14,15 @@ try {
   const id = crypto.randomUUID();
   await page.goto(root + "spinout/" + id);
   await page.waitForSelector("text=Membresía no encontrada.");
+  await page.addInitScript(() => {
+    const ctx = CanvasRenderingContext2D.prototype,
+      original = ctx.fillText;
+    window.labels = [];
+    ctx.fillText = function (...args) {
+      window.labels.push(args[0]);
+      return original.apply(this, args);
+    };
+  });
   let status = "INACTIVA";
   await page.route("**/rpc/get_spinout_member", (route) =>
     route.fulfill({
@@ -24,7 +33,8 @@ try {
         issued_on: "2026-12-22",
         category: "COM",
         status,
-        city: null,
+        city: "Lima, Perú",
+        email: "privado@example.org",
         photo: null,
       },
     }),
@@ -40,6 +50,14 @@ try {
   await page.waitForSelector("#state.active");
   assert.equal(await page.innerText("#holder"), "Prueba Local");
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  assert.equal(await page.innerText("#publicCity"), "Lima, Perú");
+  assert(
+    await page.evaluate(
+      () =>
+        window.labels.includes("Lima, Perú") &&
+        !window.labels.some((x) => x.includes("@example.org")),
+    ),
+  );
   const [file] = await Promise.all([
     page.waitForEvent("download"),
     page.click("#getCard"),

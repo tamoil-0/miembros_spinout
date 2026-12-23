@@ -308,3 +308,22 @@ a {
     order: 3;
   }
 }
+
+#contactHint,
+#publicCity {
+  overflow-wrap: anywhere;
+  color: #ededf1;
+}
+#contactHint {
+  font-size: 14px;
+}
+#publicCity {
+  max-width: 100%;
+  margin: 8px 0 0;
+}
+@media (max-width: 900px) {
+  #publicCity {
+    margin: -14px 0 0;
+    text-align: center;
+  }
+}

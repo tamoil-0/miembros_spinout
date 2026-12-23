@@ -55,7 +55,15 @@ function current() {
 }
 async function preview() {
   const tick = ++version;
-  const canvas = await draw(document.createElement("canvas"), current());
+
+  const record = current();
+  const missing = [!record.city && "ciudad", !record.email && "correo"].filter(
+    Boolean,
+  );
+  $("contactHint").textContent = missing.length
+    ? "Sin completar · " + missing.join(" y ")
+    : record.city + " · " + record.email;
+  const canvas = await draw(document.createElement("canvas"), record);
   if (tick !== version) return;
   const c = $("card");
   c.width = canvas.width;
@@ -79,7 +87,8 @@ function open(m) {
     timeZone: "America/Lima",
   });
   if (m)
-    for (const input of fields) if (input.name) input.value = m[input.name];
+    for (const input of fields)
+      if (input.name) input.value = m[input.name] ?? "";
   $("saved").textContent = editing ? "Guardada" : "Borrador";
   $("save").textContent = editing
     ? "Actualizar membresía"
@@ -94,7 +103,7 @@ function open(m) {
   window.scrollTo(0, 0);
   return preview();
 }
-form.oninput = run(async (e) => {
+form.onchange = form.oninput = run(async (e) => {
   if (["zoom", "x", "y"].includes(e.target.id)) adjust();
   $("saved").textContent = "Borrador";
   await preview();
@@ -301,6 +310,8 @@ async function start() {
     });
     const canvas = document.querySelector("#verify canvas");
     const safe = { ...m, email: "" };
+    $("publicCity").textContent = m.city?.trim() || "";
+    $("publicCity").hidden = !$("publicCity").textContent;
     await draw(canvas, safe);
     $("getCard").onclick = run(() => exportCard(canvas, safe, "png"));
     $("share").onclick = async () => {
