@@ -4,4 +4,6 @@ dist/
 check.png
 test-output/
 .vercel/
+*.pdf
+supabase/.temp/
 .vercel

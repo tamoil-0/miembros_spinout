@@ -1,5 +1,5 @@
 import { draw } from "./card";
-import { url } from "./config";
+import { url, categories, memberStatus } from "./config";
 export function download(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -41,7 +41,7 @@ export async function exportAll(records, type) {
   const sheet = book.addWorksheet("Membresías", {
     views: [{ state: "frozen", ySplit: 2, xSplit: 2, showGridLines: false }],
   });
-  sheet.columns = [15, 26, 38, 24, 16, 16, 28, 38, 32, 22].map((width) => ({
+  sheet.columns = [15, 26, 38, 24, 16, 16, 28, 38, 32, 22, 16].map((width) => ({
     width,
   }));
   sheet.mergeCells("A1:J1");
@@ -57,8 +57,9 @@ export async function exportAll(records, type) {
     "Correo",
     "Credencial",
     "Verificación",
+    "Válida hasta",
   ]);
-  sheet.autoFilter = "A2:J2";
+  sheet.autoFilter = "A2:K2";
   const thumb = document.createElement("canvas");
   thumb.width = 540;
   thumb.height = 364;
@@ -67,13 +68,14 @@ export async function exportAll(records, type) {
       "",
       m.member_number,
       m.full_name,
-      "SpinOut Comunidad",
+      categories[m.category],
       m.issued_on,
-      m.status,
+      memberStatus(m),
       m.city,
       m.email,
       "",
       { text: "Verificar", hyperlink: url(m.id) },
+      m.expires_on,
     ]);
     thumb.getContext("2d").drawImage(await draw(canvas, m), 0, 0, 540, 364);
     for (const [col, base64, extension, width, height] of [

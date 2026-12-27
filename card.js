@@ -1,7 +1,7 @@
 import "@fontsource/poppins/latin-400.css";
 import "@fontsource/poppins/latin-700.css";
 import QRCode from "qrcode";
-import { url } from "./config";
+import { url, categories, memberStatus } from "./config";
 
 export async function load(src) {
   const img = new Image();
@@ -9,7 +9,7 @@ export async function load(src) {
   await img.decode();
   return img;
 }
-const base = load("/base.png");
+const templates = new Map();
 export function crop(img, zoom, x, y) {
   const c = document.createElement("canvas");
   c.width = c.height = 800;
@@ -27,8 +27,12 @@ export function crop(img, zoom, x, y) {
   return c.toDataURL("image/jpeg", 0.93);
 }
 export async function draw(c, m) {
+  if (!Object.hasOwn(categories, m.category))
+    throw Error("Categoría de membresía desconocida.");
+  if (!templates.has(m.category))
+    templates.set(m.category, load("/cards/" + m.category + ".png"));
   const [bg, img] = await Promise.all([
-    base,
+    templates.get(m.category),
     m.photo ? load(m.photo) : null,
     document.fonts.load("400 30px Poppins"),
     document.fonts.load("700 14px Poppins"),
@@ -57,7 +61,7 @@ export async function draw(c, m) {
     label(name.slice(i).trim(), 426, 190, 642, 17);
   } else label(name, 426.2, 184.3, 642, 30);
   label(
-    m.member_number || "SO-2026-___-COM",
+    m.member_number || "SO-2026-___-" + m.category,
     378.5,
     363.6,
     186,
@@ -74,19 +78,27 @@ export async function draw(c, m) {
     false,
     "right",
   );
-  label(m.status, 378.5, 442.3, 170, 14, true, "right");
-  g.beginPath();
-  g.arc(368 - g.measureText(m.status).width, 437, 6, 0, 7);
-  g.fill();
-
-  const contact = [m.city?.trim(), m.email?.trim()].filter(Boolean);
-  g.font = "400 13px Poppins";
-  const line = contact.join(" · ");
-  const lines = g.measureText(line).width <= 324 ? [line] : contact;
-  const start = lines.length === 2 ? 486 : 493.9;
-  lines.forEach((text, i) =>
-    label(text, 216, start + i * 21, 324, 13, false, "center"),
+  label(
+    m.expires_on ? m.expires_on.split("-").reverse().join(" · ") : "—",
+    378.5,
+    442.3,
+    194,
+    14,
+    false,
+    "right",
   );
+  const status = memberStatus(m);
+  label(status, 378.5, 481.94, 170, 14, true, "right");
+  g.beginPath();
+  g.arc(368 - g.measureText(status).width, 476.6, 6, 0, 7);
+  g.fill();
+  label(m.city?.trim() || "—", 378.5, 520.86, 242, 14, false, "right");
+  if (m.email?.trim()) {
+    label("CORREO", 54, 563.39, 80, 14);
+    label(m.email.trim(), 378.5, 560.14, 244, 12.38, false, "right");
+    g.fillStyle = "#343539";
+    g.fillRect(54, 576.4, 325, 1);
+  }
 
   g.save();
   g.beginPath();

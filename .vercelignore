@@ -1,0 +1,6 @@
+*.pdf
+test-output/
+supabase/
+.env*
+verify.py
+*.mjs

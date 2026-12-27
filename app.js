@@ -1,5 +1,6 @@
-﻿import { createClient } from "@supabase/supabase-js";
-import { categories, url } from "./config";
+import { createClient } from "@supabase/supabase-js";
+import { categories, url, pageUrl, memberStatus, today } from "./config";
+import { initLookup } from "./lookup";
 import { load, crop, draw } from "./card";
 import { download, exportCard, exportAll } from "./exports";
 
@@ -10,16 +11,38 @@ const { VITE_SUPABASE_URL: rawHost, VITE_SUPABASE_PUBLISHABLE_KEY: rawKey } =
   import.meta.env;
 const host = rawHost?.trim(),
   key = rawKey?.trim();
-const db = host && key ? createClient(host, key) : null;
+const path = location.pathname.replace(/\/$/, "") || "/";
+const isPublic = path !== "/admin";
+const db =
+  host && key
+    ? createClient(
+        host,
+        key,
+        isPublic
+          ? {
+              auth: {
+                persistSession: false,
+                autoRefreshToken: false,
+                detectSessionInUrl: false,
+              },
+            }
+          : {},
+      )
+    : null;
+const demo = import.meta.env.DEV && !db;
 const table = () => db.from("spinout_members");
 const notice = (t) => ($("notice").textContent = t);
+const offline = (e) =>
+  !navigator.onLine || /failed to fetch|networkerror/i.test(e?.message || "");
+const explain = (e) =>
+  e.code === "23505"
+    ? "Ese número de miembro ya está registrado."
+    : offline(e)
+      ? "No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo."
+      : e.message || "No se pudo completar la operación.";
 const fail = (e) => {
-  notice(
-    e.code === "23505"
-      ? "Ese número de miembro ya está registrado."
-      : e.message || "No se pudo completar la operación.",
-  );
-  $("notice").scrollIntoView();
+  notice(explain(e));
+  $("notice").scrollIntoView({ block: "center" });
 };
 const run = (fn) => async (e) => {
   e?.preventDefault();
@@ -33,81 +56,340 @@ const result = ({ data, error }) => {
   if (error) throw error;
   return data;
 };
+const number = /^SO-[0-9]{4}-[0-9]{3}-([A-Z]+)$/;
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const day = /^\d{4}-\d{2}-\d{2}$/;
+
+function publicCard(m) {
+  const {
+    id,
+    full_name,
+    member_number,
+    issued_on,
+    expires_on,
+    category,
+    city,
+    photo,
+  } = m;
+  return {
+    id,
+    full_name,
+    member_number,
+    issued_on,
+    expires_on,
+    category,
+    city,
+    photo,
+    status: memberStatus(m),
+  };
+}
+
+/* Piezas compartidas */
+
+async function copyLink(button, link) {
+  const label = (button.dataset.label ??= button.textContent);
+  try {
+    await navigator.clipboard.writeText(link);
+    button.textContent = "Enlace copiado";
+  } catch {
+    // Sin permiso de portapapeles, dejar el enlace a la vista para copiarlo.
+    button.textContent = link;
+  }
+  clearTimeout(button.timer);
+  button.timer = setTimeout(() => (button.textContent = label), 4000);
+}
+
+// Mostrar la credencial al tamaño real de la pantalla para que el texto
+// pequeño se lea bien. Las descargas usan siempre el dibujo original.
+const shown = new Map();
+function paint(canvas, drawn) {
+  shown.set(canvas, drawn);
+  const width = Math.min(
+    drawn.width,
+    Math.round(canvas.clientWidth * devicePixelRatio),
+  );
+  if (!width) return;
+  canvas.width = width;
+  canvas.height = Math.round((width * drawn.height) / drawn.width);
+  const g = canvas.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(drawn, 0, 0, canvas.width, canvas.height);
+}
+window.addEventListener("resize", () => {
+  for (const [canvas, drawn] of shown) paint(canvas, drawn);
+});
+
+let viewing = 0;
+async function openViewer(record, actions) {
+  const tick = ++viewing;
+  const canvas = $("viewer").querySelector("canvas");
+  canvas.width = canvas.width;
+  $("viewerTitle").textContent = record.full_name || "Credencial";
+  $("viewerActions").hidden = !actions;
+  if (actions) {
+    $("viewerCopy").onclick = () => copyLink($("viewerCopy"), url(record.id));
+    $("viewerOpen").href = pageUrl(record.id);
+    // Sin base de datos no existe una página pública que abrir.
+    $("viewerOpen").hidden = demo;
+  }
+  $("viewer").showModal();
+  const drawn = await draw(document.createElement("canvas"), record);
+  if (tick !== viewing) return;
+  paint(canvas, drawn);
+}
+$("viewerClose").onclick = () => $("viewer").close();
+$("viewer").onclick = (e) => {
+  if (e.target === $("viewer")) $("viewer").close();
+};
+
+function ask({ title, text, yes, no }) {
+  const dialog = $("ask");
+  $("askTitle").textContent = title;
+  $("askText").textContent = text;
+  $("askYes").textContent = yes;
+  $("askNo").textContent = no;
+  dialog.returnValue = "no";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.onclose = () => resolve(dialog.returnValue === "yes");
+  });
+}
+
+/* Validación */
+
+function fieldErrors(m) {
+  const errors = {};
+  if (typeof m.full_name !== "string" || m.full_name.trim().length < 2)
+    errors.full_name = "Escribe el nombre completo.";
+  else if (m.full_name.length > 160)
+    errors.full_name = "El nombre admite hasta 160 caracteres.";
+  if (!m.member_number)
+    errors.member_number = "Escribe el número. Por ejemplo, SO-2026-009-COM.";
+  else {
+    const suffix = number.exec(m.member_number)?.[1];
+    if (!suffix || !Object.hasOwn(categories, m.category))
+      errors.member_number = "Usa el formato SO-2026-009-" + m.category + ".";
+    else if (suffix !== m.category)
+      errors.member_number =
+        "El código debe terminar en -" + m.category + " para esta categoría.";
+  }
+  if (m.city != null && (typeof m.city !== "string" || m.city.length > 80))
+    errors.city = "La ciudad admite hasta 80 caracteres.";
+  if (m.email != null && !/^\S+@\S+\.\S+$/.test(m.email))
+    errors.email = "Revisa el correo. Por ejemplo, nombre@ejemplo.org.";
+  if (!day.test(m.issued_on)) errors.issued_on = "Elige la fecha de emisión.";
+  if (
+    m.expires_on &&
+    (!day.test(m.expires_on) || (m.issued_on && m.expires_on < m.issued_on))
+  )
+    errors.expires_on =
+      "Revisa la fecha de vencimiento. Debe ser igual o posterior a la emisión.";
+  if (
+    m.photo != null &&
+    (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(m.photo) ||
+      m.photo.length > 1500000)
+  )
+    errors.photo = "No pudimos usar esta foto. Prueba con otra imagen.";
+  return errors;
+}
+function validate(m) {
+  const [first] = Object.values(fieldErrors(m));
+  if (first) throw Error(first);
+  if (!uuid.test(m.id) || !["ACTIVA", "INACTIVA"].includes(m.status))
+    throw Error("Revisa los datos de la membresía.");
+}
+function showError(name, text = "") {
+  $("error-" + name).textContent = text;
+  const input = $(name);
+  if (text) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+}
+const checked = [
+  "member_number",
+  "full_name",
+  "city",
+  "email",
+  "photo",
+  "issued_on",
+  "expires_on",
+];
+function showErrors(errors) {
+  for (const name of checked) showError(name, errors[name]);
+  const first = checked.find((name) => errors[name]);
+  if (first) $(first).focus();
+  return !!first;
+}
+
+/* Editor */
+
+const columns = [
+  "id",
+  "member_number",
+  "full_name",
+  "category",
+  "issued_on",
+  "expires_on",
+  "status",
+  "city",
+  "email",
+  "photo",
+];
+// La foto y el id no salen de un campo de texto.
+const typed = columns.filter((k) => !["id", "photo"].includes(k));
+const snapshot = (m) => JSON.stringify(columns.map((k) => m[k] ?? null));
 let members = [],
   id,
   source,
   photo,
-  editing,
-  version = 0;
-const number = /^SO-[0-9]{4}-[0-9]{3}-COM$/;
-const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const demo = import.meta.env.DEV && !db;
+  editing = false,
+  saving = false,
+  baseline = null,
+  place = { x: 0, y: 0 },
+  showMember = false;
+
 function current() {
-  const values = Object.fromEntries(new FormData(form));
-  for (const k in values) values[k] = values[k].trim();
+  const values = {};
+  for (const name of typed) values[name] = fields[name].value.trim();
   return {
     ...values,
     id,
+    expires_on: values.expires_on || null,
     city: values.city || null,
     email: values.email || null,
     photo: photo || null,
   };
 }
-async function preview() {
-  const tick = ++version;
+const dirty = () => baseline !== null && snapshot(current()) !== baseline;
 
+// El enlace del QR y las descargas solo se ofrecen con lo que ya está guardado.
+function refreshState() {
+  const changed = dirty();
+  const ready = editing && !changed;
+  $("saved").textContent = changed
+    ? "Cambios sin guardar"
+    : editing
+      ? demo
+        ? "Solo prueba local"
+        : "Guardada"
+      : "Sin guardar";
+  $("saved").classList.toggle("dirty", changed);
+  $("viewPublic").hidden = !ready || demo;
+  if (ready) $("viewPublic").href = pageUrl(id);
+  else $("viewPublic").removeAttribute("href");
+  for (const k of ["png", "pdf"]) $(k).disabled = !ready;
+  $("pendingHint").textContent = ready
+    ? ""
+    : editing
+      ? "Guarda los cambios para descargar la credencial o abrir el enlace del QR."
+      : "Guarda la credencial para descargarla o abrir el enlace del QR.";
+  if (changed) $("done").hidden = true;
+}
+
+let drawing = false,
+  queued = false;
+async function preview() {
+  if (drawing) return void (queued = true);
+  drawing = true;
+  try {
+    do {
+      queued = false;
+      const record = current();
+      const canvas = await draw(
+        document.createElement("canvas"),
+        showMember ? publicCard(record) : record,
+      );
+      paint($("card"), canvas);
+    } while (queued);
+  } finally {
+    drawing = false;
+  }
+}
+function setMode(member) {
+  showMember = member;
+  $("privateMode").setAttribute("aria-pressed", String(!member));
+  $("memberMode").setAttribute("aria-pressed", String(member));
+  $("modeHint").textContent = member
+    ? "Así la ve el miembro. Las descargas omiten el correo."
+    : "Las descargas incluyen el correo, si lo completaste.";
+}
+$("privateMode").onclick = run(() => (setMode(false), preview()));
+$("memberMode").onclick = run(() => (setMode(true), preview()));
+$("card").onclick = run(() => {
   const record = current();
-  const missing = [!record.city && "ciudad", !record.email && "correo"].filter(
-    Boolean,
-  );
-  $("contactHint").textContent = missing.length
-    ? "Sin completar · " + missing.join(" y ")
-    : record.city + " · " + record.email;
-  const canvas = await draw(document.createElement("canvas"), record);
-  if (tick !== version) return;
-  const c = $("card");
-  c.width = canvas.width;
-  c.height = canvas.height;
-  c.getContext("2d").drawImage(canvas, 0, 0);
-}
-function adjust() {
-  if (source)
-    photo = crop(source, +$("zoom").value, +$("x").value, +$("y").value);
-}
-function open(m) {
-  form.reset();
-  source = null;
-  photo = m?.photo || "";
-  id = m?.id || crypto.randomUUID();
-  editing = !!m;
-  $("viewPublic").hidden = !editing;
-  $("viewPublic").href = url(id);
-  fields.member_number.readOnly = editing;
-  fields.issued_on.value = new Date().toLocaleDateString("sv-SE", {
-    timeZone: "America/Lima",
-  });
-  if (m)
-    for (const input of fields)
-      if (input.name) input.value = m[input.name] ?? "";
-  $("saved").textContent = editing ? "Guardada" : "Borrador";
-  $("save").textContent = editing
-    ? "Actualizar membresía"
-    : "Guardar membresía";
-  for (const k of ["zoom", "x", "y"]) $(k).disabled = !photo;
-  if (photo)
-    load(photo)
-      .then((img) => {
-        if (id === m.id && !source) source = img;
-      })
-      .catch(fail);
-  window.scrollTo(0, 0);
-  return preview();
-}
-form.onchange = form.oninput = run(async (e) => {
-  if (["zoom", "x", "y"].includes(e.target.id)) adjust();
-  $("saved").textContent = "Borrador";
-  await preview();
+  return openViewer(showMember ? publicCard(record) : record);
 });
+
+function showPhoto() {
+  $("cropped").hidden = !photo;
+  if (photo) $("cropped").src = photo;
+  else $("cropped").removeAttribute("src");
+  $("removePhoto").hidden = $("zoomField").hidden = !photo;
+  $("photoLabel").textContent = photo ? "Cambiar foto" : "Elegir foto";
+  $("stage").classList.toggle("ready", !!source);
+  $("stage").tabIndex = source ? 0 : -1;
+  $("zoom").disabled = !source;
+  $("photoHint").textContent = photo
+    ? "Arrastra la foto dentro del círculo para centrar el rostro. Acércala si no se mueve."
+    : "JPG, PNG o WebP. Sin foto se muestran las iniciales.";
+}
+let framing = 0;
+function adjust() {
+  if (framing) return;
+  framing = requestAnimationFrame(() => {
+    framing = 0;
+    if (!source) return;
+    photo = crop(source, +$("zoom").value, place.x, place.y);
+    showPhoto();
+    refreshState();
+    preview().catch(fail);
+  });
+}
+function resetPhoto() {
+  cancelAnimationFrame(framing);
+  framing = 0;
+  place = { x: 0, y: 0 };
+  $("zoom").value = 1;
+}
+// Mover la foto en unidades del recorte de 800 px que usa la credencial.
+function move(dx, dy) {
+  if (!source) return;
+  const { naturalWidth: w, naturalHeight: h } = source;
+  const scale = Math.max(800 / w, 800 / h) * $("zoom").value;
+  const shift = (value, delta, size) =>
+    size - 800 < 1
+      ? value
+      : Math.max(-100, Math.min(100, value + (delta * 200) / (800 - size)));
+  place = {
+    x: shift(place.x, dx, w * scale),
+    y: shift(place.y, dy, h * scale),
+  };
+  adjust();
+}
+let grip = null;
+$("stage").onpointerdown = (e) => {
+  if (!source || e.button) return;
+  grip = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
+  $("stage").setPointerCapture(e.pointerId);
+};
+$("stage").onpointermove = (e) => {
+  if (grip?.pointer !== e.pointerId) return;
+  const k = 800 / $("stage").clientWidth;
+  move((e.clientX - grip.x) * k, (e.clientY - grip.y) * k);
+  grip.x = e.clientX;
+  grip.y = e.clientY;
+};
+$("stage").onpointerup = $("stage").onpointercancel = () => (grip = null);
+$("stage").onkeydown = (e) => {
+  const step = {
+    ArrowLeft: [-16, 0],
+    ArrowRight: [16, 0],
+    ArrowUp: [0, -16],
+    ArrowDown: [0, 16],
+  }[e.key];
+  if (!step || !source) return;
+  e.preventDefault();
+  move(...step);
+};
 $("photo").onchange = run(async () => {
   const file = $("photo").files[0];
   if (!file) return;
@@ -116,224 +398,590 @@ $("photo").onchange = run(async () => {
   try {
     const img = await load(src);
     if (token !== id || file !== $("photo").files[0]) return;
+    resetPhoto();
     source = img;
-    for (const k of ["zoom", "x", "y"]) {
-      $(k).disabled = false;
-      $(k).value = $(k).defaultValue;
-    }
+    showError("photo");
     adjust();
-    await preview();
+  } catch {
+    if (token === id)
+      showError("photo", "No pudimos leer esa imagen. Usa JPG, PNG o WebP.");
   } finally {
     URL.revokeObjectURL(src);
   }
 });
-function validate(m) {
-  if (
-    !uuid.test(m.id) ||
-    !number.test(m.member_number) ||
-    m.category !== "COM" ||
-    !["ACTIVA", "INACTIVA"].includes(m.status) ||
-    typeof m.full_name !== "string" ||
-    m.full_name.trim().length < 2 ||
-    m.full_name.length > 160 ||
-    (m.city != null && (typeof m.city !== "string" || m.city.length > 80)) ||
-    (m.email != null && !/^\S+@\S+\.\S+$/.test(m.email)) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(m.issued_on) ||
-    (m.photo != null &&
-      (!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(m.photo) ||
-        m.photo.length > 1500000))
-  )
-    throw Error("Revisa los datos y la fotografía de la membresía.");
+// Permitir elegir otra vez el mismo archivo.
+$("photo").onclick = () => ($("photo").value = "");
+$("removePhoto").onclick = run(() => {
+  source = null;
+  photo = "";
+  resetPhoto();
+  $("photo").value = "";
+  showError("photo");
+  showPhoto();
+  refreshState();
+  $("photo").focus();
+  return preview();
+});
+
+function lockIdentity() {
+  for (const input of $("categories").querySelectorAll("input"))
+    input.disabled = editing;
+  fields.member_number.readOnly = editing;
+  $("numberHint").textContent = editing
+    ? "La categoría y el número no se pueden cambiar."
+    : "La categoría y el número quedan fijos al guardar.";
+  $("editorTitle").textContent = editing
+    ? "Editar credencial"
+    : "Nueva credencial";
+  $("save").textContent = editing ? "Guardar cambios" : "Guardar credencial";
 }
-form.onsubmit = run(async () => {
+function open(m) {
+  form.reset();
+  resetPhoto();
+  source = null;
+  photo = m?.photo || "";
+  id = m?.id || crypto.randomUUID();
+  editing = !!m;
+  $("done").hidden = true;
+  $("saveError").textContent = "";
+  for (const name of checked) showError(name);
+  fields.issued_on.value = today();
+  if (m) for (const name of typed) fields[name].value = m[name] ?? "";
+  fields.member_number.placeholder = "SO-2026-009-" + fields.category.value;
+  lockIdentity();
+  showPhoto();
+  setMode(false);
+  baseline = snapshot(current());
+  refreshState();
+  if (photo)
+    load(photo)
+      .then((img) => {
+        if (id !== m.id || source || photo !== m.photo) return;
+        source = img;
+        showPhoto();
+      })
+      .catch(() => showError("photo", "No pudimos abrir la foto guardada."));
+  return preview();
+}
+// Completar guiones y sufijo cuando se escribe SO2026009.
+function tidyNumber() {
+  const input = fields.member_number;
+  const parts = input.value
+    .toUpperCase()
+    .replace(/[\s-]/g, "")
+    .match(/^(?:SO)?(\d{4})(\d{3})(COM|DIG|AIP|AI)?$/);
+  if (parts && !editing)
+    input.value = [
+      "SO",
+      parts[1],
+      parts[2],
+      parts[3] || fields.category.value,
+    ].join("-");
+}
+form.oninput = run((e) => {
+  const { name, id: control } = e.target;
+  if (control === "photo") return;
+  if (control === "zoom") return adjust();
+  if (name === "category" && !editing) {
+    const suffix = "-" + fields.category.value;
+    fields.member_number.placeholder = "SO-2026-009" + suffix;
+    fields.member_number.value = fields.member_number.value.replace(
+      /-[A-Z]+$/,
+      suffix,
+    );
+  }
+  $("saveError").textContent = "";
+  // Un error visible se corrige mientras se escribe.
+  const errors = fieldErrors(current());
+  for (const k of checked)
+    if (k !== "photo" && $("error-" + k).textContent) showError(k, errors[k]);
+  refreshState();
+  return preview();
+});
+form.onchange = run((e) => {
+  const { name } = e.target;
+  if (name === "member_number") {
+    tidyNumber();
+    refreshState();
+    preview().catch(fail);
+  }
+  if (checked.includes(name) && e.target.value)
+    showError(name, fieldErrors(current())[name]);
+});
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  if (saving) return;
+  tidyNumber();
   const m = current();
-  validate(m);
+  const errors = fieldErrors(m);
   if (members.some((r) => r.member_number === m.member_number && r.id !== m.id))
-    throw { code: "23505" };
+    errors.member_number = explain({ code: "23505" });
+  $("saveError").textContent = "";
+  if (showErrors(errors)) return;
+  const update = editing;
+  saving = true;
   $("save").disabled = true;
+  $("save").setAttribute("aria-busy", "true");
+  $("save").textContent = "Guardando…";
   try {
-    const { id: uid, member_number, ...changes } = m;
+    validate(m);
+    const { id: uid, member_number, category, ...changes } = m;
     if (db)
       result(
         await (
-          editing ? table().update(changes).eq("id", uid) : table().insert(m)
+          update ? table().update(changes).eq("id", uid) : table().insert(m)
         )
           .select("id")
           .single(),
       );
-    members = [m, ...members.filter((r) => r.id !== uid)];
+    if (update)
+      members = members.map((r) => (r.id === uid ? { ...r, ...m } : r));
+    else members = [m, ...members];
     render();
-    if (id === uid && JSON.stringify(current()) === JSON.stringify(m)) {
+    if (id === uid) {
       editing = true;
-      $("viewPublic").hidden = false;
-      $("viewPublic").href = url(uid);
-      fields.member_number.readOnly = true;
-      $("save").textContent = "Actualizar membresía";
-      $("saved").textContent = demo ? "Solo prueba local" : "Guardada";
+      baseline = snapshot(m);
+      if (location.hash === "#nueva")
+        history.replaceState(null, "", (here = "#editar=" + uid));
+      if (!dirty()) {
+        $("doneTitle").textContent = update
+          ? "Cambios guardados"
+          : "Credencial guardada";
+        $("doneText").textContent = m.full_name + ", " + m.member_number;
+        $("done").hidden = false;
+        $("done").scrollIntoView({ block: "center" });
+      }
     }
-    notice(demo ? "Prueba local sin persistencia." : "Membresía guardada.");
+  } catch (err) {
+    if (err.code === "23505") showErrors({ member_number: explain(err) });
+    else $("saveError").textContent = "No se guardó. " + explain(err);
   } finally {
+    saving = false;
     $("save").disabled = false;
+    $("save").removeAttribute("aria-busy");
+    lockIdentity();
+    refreshState();
   }
-});
-function render() {
-  const q = $("search").value.toLowerCase();
-  $("list").replaceChildren();
-  for (const m of members) {
-    if (
-      ![m.full_name, m.member_number, m.city, m.status].some((v) =>
-        v?.toLowerCase().includes(q),
-      )
-    )
-      continue;
-    const row = document.createElement("div");
-    row.className = "row";
-    const img = new Image();
-    if (m.photo) img.src = m.photo;
-    else img.hidden = true;
-    img.loading = "lazy";
-    const text = document.createElement("span");
-    text.textContent = [m.full_name, m.member_number, m.status].join(" · ");
-    const link = document.createElement("a");
-    link.href = url(m.id);
-    link.textContent = "Verificar";
-    link.target = "_blank";
-    const edit = document.createElement("button");
-    edit.textContent = "Editar";
-    edit.onclick = run(() => open(m));
-    row.append(img, text, link, edit);
-    $("list").append(row);
-  }
-  for (const k of ["excel", "backup", "zip"]) $(k).disabled = !members.length;
-}
-$("search").oninput = render;
-$("new").onclick = run(() => open());
+};
 for (const k of ["png", "pdf"])
   $(k).onclick = run(async () => {
     const m = current();
     validate(m);
-    if (!demo && (!editing || $("saved").textContent === "Borrador"))
-      throw Error("Guarda la membresía antes de descargar.");
-    await exportCard(await draw(document.createElement("canvas"), m), m, k);
+    if (!editing || dirty())
+      throw Error("Guarda la credencial antes de descargar.");
+    const record = showMember ? publicCard(m) : m;
+    $(k).disabled = true;
+    try {
+      await exportCard(
+        await draw(document.createElement("canvas"), record),
+        record,
+        k,
+      );
+    } finally {
+      refreshState();
+    }
   });
+$("doneCopy").onclick = () => copyLink($("doneCopy"), url(id));
+
+/* Lista */
+
+const plain = (t) =>
+  (t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+function render() {
+  const q = plain($("search").value);
+  const code = q.replace(/[\s-]/g, "");
+  const found = members.filter(
+    (m) =>
+      !q ||
+      [m.full_name, m.city, categories[m.category]].some((v) =>
+        plain(v).includes(q),
+      ) ||
+      plain(memberStatus(m)).startsWith(q) ||
+      (code && plain(m.member_number).replace(/-/g, "").includes(code)),
+  );
+  $("list").replaceChildren(
+    ...found.map((m) => {
+      const row = document.createElement("li");
+      row.dataset.id = m.id;
+      let face;
+      if (m.photo) {
+        face = new Image();
+        face.className = "avatar";
+        face.alt = "";
+        face.loading = "lazy";
+        face.src = m.photo;
+      } else {
+        face = element(
+          "span",
+          "avatar",
+          m.full_name
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((s) => s[0])
+            .join("")
+            .toUpperCase(),
+        );
+        face.setAttribute("aria-hidden", "true");
+      }
+      const person = element("div", "person", "");
+      person.append(
+        element("strong", "", m.full_name),
+        element("span", "", m.member_number),
+        element("span", "", categories[m.category]),
+      );
+      const status = memberStatus(m);
+      const state = element(
+        "span",
+        "status" + (status === "ACTIVA" ? " active" : ""),
+        status[0] + status.slice(1).toLowerCase(),
+      );
+      const actions = element("div", "row-actions", "");
+      for (const [name, label, action] of [
+        ["edit", "Editar", () => (location.hash = "editar=" + m.id)],
+        [
+          "view",
+          "Ver como miembro",
+          run(() => openViewer(publicCard(m), true)),
+        ],
+        ["copy", "Copiar enlace", (e) => copyLink(e.currentTarget, url(m.id))],
+      ]) {
+        const button = element("button", name, label);
+        button.setAttribute("aria-description", m.full_name);
+        button.onclick = action;
+        actions.append(button);
+      }
+      row.append(face, person, state, actions);
+      return row;
+    }),
+  );
+  const total = members.length;
+  $("count").textContent = !total
+    ? ""
+    : q
+      ? found.length + " de " + total + (total === 1 ? " miembro" : " miembros")
+      : total + (total === 1 ? " miembro" : " miembros");
+  $("empty").hidden = found.length > 0;
+  $("emptyText").textContent = total
+    ? "Ningún miembro coincide con la búsqueda."
+    : "Todavía no hay miembros registrados.";
+  $("emptyAction").textContent = total
+    ? "Borrar búsqueda"
+    : "Crear la primera credencial";
+  for (const k of ["excel", "backup", "zip"]) $(k).disabled = !total;
+}
+$("search").oninput = render;
+$("emptyAction").onclick = () => {
+  if (!members.length) return (location.hash = "nueva");
+  $("search").value = "";
+  render();
+  $("search").focus();
+};
+
+/* Navegación entre la lista y el editor, con el botón Atrás del navegador */
+
+let here = null,
+  asking = false,
+  scrolled = 0;
+const home = () => (location.hash = "");
+$("new").onclick = $("another").onclick = () => (location.hash = "nueva");
+$("back").onclick = $("doneBack").onclick = home;
+const canLeave = async () =>
+  !dirty() ||
+  ask({
+    title: "Hay cambios sin guardar",
+    text: "Si sales ahora, se pierden los cambios de esta credencial.",
+    yes: "Descartar cambios",
+    no: "Seguir editando",
+  });
+async function route() {
+  const want = location.hash;
+  if (want === here) return;
+  if (here && dirty()) {
+    history.pushState(null, "", here);
+    if (asking) return;
+    asking = true;
+    const leave = await canLeave();
+    asking = false;
+    if (!leave) return;
+    baseline = null;
+    location.hash = want;
+    if (!want) await route();
+    return;
+  }
+  const uid = want.match(/^#editar=(.+)$/)?.[1];
+  const member = members.find((m) => m.id === uid);
+  if (want && want !== "#nueva" && !member) {
+    notice("No encontramos esa credencial en la lista.");
+    history.replaceState(null, "", location.pathname);
+    here = null;
+    return route();
+  }
+  if (!here) scrolled = here === null ? 0 : scrollY;
+  const previous = here;
+  here = want;
+  $("directory").hidden = !!want;
+  $("workspace").hidden = !want;
+  document.title = want
+    ? (member ? "Editar credencial" : "Nueva credencial") + " · SpinOut"
+    : "Miembros · SpinOut";
+  if (want) {
+    notice(demo ? "Prueba local. Los datos se pierden al recargar." : "");
+    const ready = open(member);
+    scrollTo(0, 0);
+    $("editorTitle").focus({ preventScroll: true });
+    await ready;
+  } else {
+    baseline = null;
+    scrollTo(0, scrolled);
+    const last = previous?.match(/^#editar=(.+)$/)?.[1];
+    if (last)
+      $("list")
+        .querySelector('[data-id="' + last + '"] .edit')
+        ?.focus({ preventScroll: true });
+  }
+}
+window.addEventListener("beforeunload", (e) => {
+  if (dirty() || saving) e.preventDefault();
+});
+
+/* Exportar e importar */
+
 for (const k of ["excel", "zip"])
-  $(k).onclick = run(() => exportAll(members, k));
+  $(k).onclick = run(async () => {
+    const label = $(k).textContent;
+    $(k).disabled = true;
+    $(k).textContent = "Preparando…";
+    try {
+      await exportAll(members, k);
+    } finally {
+      $(k).textContent = label;
+      $(k).disabled = false;
+    }
+  });
 $("backup").onclick = () =>
   download(new Blob([JSON.stringify(members)]), "miembros.json");
 $("import").onclick = () => $("file").click();
 $("file").onchange = run(async () => {
-  const data = JSON.parse(await $("file").files[0].text());
+  const text = await $("file").files[0].text();
   $("file").value = "";
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Se informa abajo junto con los respaldos vacíos.
+  }
   if (!Array.isArray(data) || !data.length)
     throw Error("Respaldo vacío o inválido.");
   const seen = new Set(members.map((m) => m.member_number));
   const batch = [];
-  for (const r of data) {
-    const {
-      id,
-      member_number,
-      full_name,
-      category,
-      issued_on,
-      status,
-      city,
-      email,
-      photo,
-    } = r;
-    const m = {
-      id,
-      member_number,
-      full_name,
-      category,
-      issued_on,
-      status,
-      city,
-      email,
-      photo,
-    };
-    validate(m);
-    if (seen.has(member_number)) throw { code: "23505" };
-    seen.add(member_number);
-    if (photo) await load(photo);
+  for (const [i, r] of data.entries()) {
+    const m = Object.fromEntries(columns.map((k) => [k, r?.[k] ?? null]));
+    try {
+      validate(m);
+      if (seen.has(m.member_number)) throw { code: "23505" };
+      if (m.photo) await load(m.photo);
+    } catch (e) {
+      throw Error("Registro " + (i + 1) + " del respaldo: " + explain(e));
+    }
+    seen.add(m.member_number);
     batch.push(m);
   }
-  if (!confirm("¿Importar " + batch.length + " registros nuevos?")) return;
+  const count = batch.length === 1 ? "1 registro" : batch.length + " registros";
+  if (
+    !(await ask({
+      title: "Importar respaldo",
+      text: "Se agregarán " + count + " a la lista de miembros.",
+      yes: "Importar",
+      no: "Cancelar",
+    }))
+  )
+    return;
   if (db) result(await table().insert(batch));
   members = [...batch, ...members];
+  $("tools").open = false;
   render();
+  notice("Se importó " + count + ".");
 });
-$("login").onsubmit = run(async (e) => {
-  result(
-    await db.auth.signInWithPassword(
-      Object.fromEntries(new FormData(e.target)),
-    ),
+document.addEventListener("pointerdown", (e) => {
+  if (!$("tools").contains(e.target)) $("tools").open = false;
+});
+$("tools").onkeydown = (e) => {
+  if (e.key !== "Escape") return;
+  $("tools").open = false;
+  $("tools").querySelector("summary").focus();
+};
+
+/* Sesión */
+
+$("showPassword").onclick = () => {
+  const show = $("loginPassword").type === "password";
+  $("loginPassword").type = show ? "text" : "password";
+  $("showPassword").textContent = show ? "Ocultar" : "Mostrar";
+  $("showPassword").setAttribute(
+    "aria-label",
+    show ? "Ocultar contraseña" : "Mostrar contraseña",
   );
-  location.reload();
-});
+};
+$("login").oninput = (e) => {
+  showError(e.target.id);
+  $("loginError").textContent = "";
+};
+$("login").onsubmit = async (e) => {
+  e.preventDefault();
+  const button = $("loginButton");
+  if (button.disabled) return;
+  const email = $("loginEmail").value.trim(),
+    password = $("loginPassword").value;
+  showError(
+    "loginEmail",
+    !email
+      ? "Escribe tu correo."
+      : /^\S+@\S+\.\S+$/.test(email)
+        ? ""
+        : "Revisa el correo. Por ejemplo, nombre@ejemplo.org.",
+  );
+  showError("loginPassword", password ? "" : "Escribe tu contraseña.");
+  $("loginError").textContent = "";
+  const invalid = $("login").querySelector("[aria-invalid]");
+  if (invalid) return invalid.focus();
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "Ingresando…";
+  try {
+    result(await db.auth.signInWithPassword({ email, password }));
+    location.reload();
+  } catch (err) {
+    $("loginError").textContent =
+      err.code === "invalid_credentials"
+        ? "El correo o la contraseña no coinciden. Revísalos e inténtalo de nuevo."
+        : err.status === 429
+          ? "Demasiados intentos. Espera unos minutos y vuelve a probar."
+          : offline(err)
+            ? explain(err)
+            : "No pudimos iniciar sesión. Inténtalo de nuevo en unos instantes.";
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    button.textContent = "Ingresar";
+  }
+};
 $("logout").onclick = run(async () => {
+  if (!(await canLeave())) return;
+  baseline = null;
   result(await db.auth.signOut());
-  location.reload();
+  location.assign("/admin");
 });
-async function start() {
-  if (location.pathname !== "/") {
-    document.body.classList.add("public-page");
-    document.querySelector("header").innerHTML =
-      '<img src="/spinout.png" width="125" height="30" alt="SpinOut"><span>Verificación de membresía</span>';
-    document.title = "Verificación de membresía · SpinOut";
-    const uid = location.pathname.split("/")[2];
-    if (!db || !uuid.test(uid || ""))
-      throw Error("Enlace inválido. Escanea el QR de la credencial.");
-    notice("Consultando la membresía…");
-    const { data: m, error } = await db.rpc("get_spinout_member", {
-      p_id: uid,
-    });
-    if (error)
-      throw Error(
-        "No pudimos verificar la membresía. Vuelve a cargar esta página.",
-      );
-    if (!m) throw Error("Membresía no encontrada.");
-    const active = m.status === "ACTIVA";
-    $("state").classList.toggle("active", active);
-    $("state").textContent = active
-      ? "✓ MEMBRESÍA ACTIVA"
-      : "MEMBRESÍA INACTIVA";
-    $("holder").textContent = m.full_name;
-    $("serial").textContent = m.member_number;
-    $("level").textContent = categories[m.category];
-    $("issued").textContent = new Date(
-      m.issued_on + "T12:00:00Z",
-    ).toLocaleDateString("es-PE", {
+
+/* Página pública de una membresía */
+
+async function showMembership() {
+  document.title = "Verificación de membresía · SpinOut";
+  const uid = path.match(/^\/spinout\/([^/]+)$/)?.[1];
+  if (!db || !uuid.test(uid || ""))
+    throw Error("Enlace inválido. Escanea el QR de la credencial.");
+  notice("Consultando la membresía…");
+  const { data: m, error } = await db.rpc("get_spinout_member", { p_id: uid });
+  if (error)
+    throw Error(
+      "No pudimos verificar la membresía. Vuelve a cargar esta página.",
+    );
+  if (!m) throw Error("Membresía no encontrada.");
+  const status = memberStatus(m);
+  $("state").classList.toggle("active", status === "ACTIVA");
+  $("state").textContent =
+    (status === "ACTIVA" ? "✓ " : "") + "MEMBRESÍA " + status;
+  $("holder").textContent = m.full_name;
+  $("serial").textContent = m.member_number;
+  $("level").textContent = categories[m.category];
+  const formatDate = (value) =>
+    new Date(value + "T12:00:00Z").toLocaleDateString("es-PE", {
       day: "numeric",
       month: "short",
       year: "numeric",
       timeZone: "UTC",
     });
-    const canvas = document.querySelector("#verify canvas");
-    const safe = { ...m, email: "" };
-    $("publicCity").textContent = m.city?.trim() || "";
-    $("publicCity").hidden = !$("publicCity").textContent;
-    await draw(canvas, safe);
-    $("getCard").onclick = run(() => exportCard(canvas, safe, "png"));
-    $("share").onclick = async () => {
+  $("issued").textContent = formatDate(m.issued_on);
+  $("validity").hidden = !m.expires_on;
+  if (m.expires_on) $("expiry").textContent = formatDate(m.expires_on);
+  const visible = document.querySelector("#verify canvas");
+  const safe = publicCard({ ...m, id: uid });
+  $("publicCity").textContent = m.city?.trim() || "";
+  $("place").hidden = !$("publicCity").textContent;
+  const canvas = await draw(document.createElement("canvas"), safe);
+  const enlarge = () => openViewer(safe).catch(fail);
+  visible.onclick = $("enlarge").onclick = enlarge;
+  for (const [button, type] of [
+    ["getCard", "png"],
+    ["getPdf", "pdf"],
+  ]) {
+    $(button).onclick = async () => {
+      $(button).disabled = true;
+      $("feedback").textContent = "Preparando " + type.toUpperCase() + "…";
       try {
-        if (navigator.share)
-          await navigator.share({ title: document.title, url: url(m.id) });
-        else {
-          await navigator.clipboard.writeText(url(m.id));
-          $("feedback").textContent = "Enlace copiado";
-        }
-      } catch (e) {
-        if (e.name !== "AbortError") $("feedback").textContent = url(m.id);
+        await exportCard(canvas, safe, type);
+        $("feedback").textContent = "";
+      } catch {
+        $("feedback").textContent =
+          "No pudimos descargar la credencial. Inténtalo de nuevo.";
+      } finally {
+        $(button).disabled = false;
       }
     };
-    notice("");
-    $("verify").hidden = false;
-    window.addEventListener("pageshow", (e) => {
-      if (e.persisted) location.reload();
-    });
+  }
+  const link = url(uid);
+  $("copyLink").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      $("feedback").textContent = "Enlace copiado";
+    } catch {
+      $("feedback").textContent = "Copia este enlace " + link;
+    }
+  };
+  $("share").hidden = !navigator.share;
+  $("share").onclick = async () => {
+    try {
+      await navigator.share({ title: document.title, url: link });
+    } catch (e) {
+      if (e.name !== "AbortError") $("feedback").textContent = link;
+    }
+  };
+  notice("");
+  $("verify").hidden = false;
+  paint(visible, canvas);
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+  });
+}
 
+async function start() {
+  if (isPublic) {
+    if (path === "/" || path === "/ver-mi-credencial") {
+      document.title = "Ver mi credencial · SpinOut";
+      $("lookupLink").hidden = true;
+      $("adminLink").hidden = false;
+      $("lookup").hidden = false;
+      initLookup(db);
+      return;
+    }
+    $("lookupLink").textContent = "Buscar otra credencial";
+    try {
+      await showMembership();
+    } catch (e) {
+      document.body.classList.add("message");
+      $("lookupLink").hidden = true;
+      $("retry").hidden = false;
+      throw e;
+    }
     return;
   }
+  document.title = "Administración · SpinOut";
+  $("lookupLink").textContent = "Buscador";
   if (!demo) {
     if (!db) throw Error("Falta configurar Supabase.");
     const { session } = result(await db.auth.getSession());
@@ -342,9 +990,12 @@ async function start() {
       return;
     }
     $("logout").hidden = false;
+    notice("Cargando miembros…");
     const { user } = result(await db.auth.getUser());
     if (user.app_metadata.spinout_admin !== true)
-      throw Error("Se requiere acceso administrativo.");
+      throw Error(
+        "Esta cuenta no tiene acceso administrativo. Cierra sesión e ingresa con otra.",
+      );
     for (let offset = 0; ; offset += 25) {
       const rows = result(
         await table()
@@ -355,14 +1006,28 @@ async function start() {
       members.push(...rows);
       if (rows.length < 25) break;
     }
-  } else
-    notice(
-      "Prueba local · Los datos se pierden al recargar. Los QR aún no están publicados.",
+    // Lo más reciente primero.
+    members.sort((a, b) =>
+      (b.created_at || "").localeCompare(a.created_at || ""),
     );
-  for (const [code, label] of Object.entries(categories))
-    fields.category.add(new Option(label, code));
+    notice("");
+  } else notice("Prueba local. Los datos se pierden al recargar.");
+  for (const [code, label] of Object.entries(categories)) {
+    const option = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "category";
+    input.value = code;
+    input.defaultChecked = code === "COM";
+    const mark = new Image();
+    mark.src = "/cards/mark-" + code + ".png";
+    mark.alt = "";
+    option.append(input, mark, label.replace("SpinOut ", ""));
+    $("categories").append(option);
+  }
   $("admin").hidden = false;
   render();
-  await open();
+  window.addEventListener("hashchange", () => route().catch(fail));
+  await route();
 }
 start().catch(fail);

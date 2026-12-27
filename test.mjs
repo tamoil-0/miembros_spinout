@@ -1,46 +1,83 @@
-import { createServer } from "vite";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { startLocal, admin } from "./local.mjs";
+
+const python = async (...args) =>
+  console.log((await promisify(execFile)("python", args)).stdout.trim());
 const dir = "test-output/";
 await mkdir(dir, { recursive: true });
-const server = await createServer({
-  configFile: false,
-  envDir: false,
-  define: {
-    "import.meta.env.VITE_SUPABASE_URL": '""',
-    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": '""',
-  },
-  server: { host: "127.0.0.1" },
-});
-await server.listen();
+const site = await startLocal({ seed: false, cacheDir: dir + ".vite" });
 let browser;
 try {
   browser = await chromium.launch({ channel: "chrome" });
-  const page = await browser.newPage();
-  page.setDefaultTimeout(12000);
-  page.on("pageerror", (e) => console.error(e));
-  await page.goto(server.resolvedUrls.local[0]);
-  await page.waitForSelector("#admin");
-  assert.match(await page.innerText("#notice"), /Prueba local/);
-  const photo = await page.evaluate(() => {
-    const c = document.createElement("canvas");
-    c.width = c.height = 400;
-    const g = c.getContext("2d");
-    g.fillStyle = "#29416a";
-    g.fillRect(0, 0, 400, 400);
-    g.fillStyle = "#e3e7ff";
-    for (const [y, r] of [
-      [146, 75],
-      [402, 155],
-    ]) {
-      g.beginPath();
-      g.arc(200, y, r, 0, 7);
-      g.fill();
-    }
-    return c.toDataURL().split(",")[1];
+  const context = await browser.newContext({
+    viewport: { width: 1400, height: 980 },
+    permissions: ["clipboard-read", "clipboard-write"],
   });
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  context.on("weberror", (e) => errors.push(e.error().message));
+  const text = (selector, value) =>
+    page.waitForFunction(
+      ([s, v]) => document.querySelector(s)?.innerText.includes(v),
+      [selector, value],
+    );
+  const shot = (name) =>
+    page.screenshot({ path: dir + name + ".png", fullPage: true });
+  const fits = async () =>
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+
+  // Acceso
+  await page.goto(site.url + "admin");
+  await page.waitForSelector("#login");
+  assert(!(await page.isVisible("#admin")));
+  await page.click("#loginButton");
+  await text("#error-loginEmail", "Escribe tu correo");
+  await text("#error-loginPassword", "Escribe tu contraseña");
+  await page.fill("#loginEmail", admin.email);
+  await page.fill("#loginPassword", "incorrecta");
+  await page.click("#showPassword");
+  assert.equal(await page.getAttribute("#loginPassword", "type"), "text");
+  await page.click("#showPassword");
+  assert.equal(await page.getAttribute("#loginPassword", "type"), "password");
+  await page.click("#loginButton");
+  await text("#loginError", "no coinciden");
+  assert(await page.isEnabled("#loginButton"));
+  await page.fill("#loginPassword", admin.password);
+  await page.click("#loginButton");
+  await page.waitForSelector("#directory");
+  await text("#emptyText", "Todavía no hay miembros");
+
+  const photo = Buffer.from(
+    await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 600;
+      c.height = 400;
+      const g = c.getContext("2d");
+      g.fillStyle = "#29416a";
+      g.fillRect(0, 0, 600, 400);
+      g.fillStyle = "#e3e7ff";
+      for (const [y, r] of [
+        [146, 75],
+        [402, 155],
+      ]) {
+        g.beginPath();
+        g.arc(300, y, r, 0, 7);
+        g.fill();
+      }
+      return c.toDataURL().split(",")[1];
+    }),
+    "base64",
+  );
   async function save(k, path) {
     const [d] = await Promise.all([
       page.waitForEvent("download"),
@@ -48,71 +85,203 @@ try {
     ]);
     await d.saveAs(dir + path);
   }
+  const link = () => page.getAttribute("#viewPublic", "href");
   const urls = [];
+  const names = [
+    "Miembro de Prueba Uno",
+    "Alejandra Valentina de los Ángeles del Río Santa María de la Cruz Fernández Salvatierra de la Torre Villanueva del Campo Rodríguez de los Santos",
+  ];
+
+  // Crear, corregir errores, guardar y descargar en escritorio y celular
   for (const i of [1, 2]) {
     await page.setViewportSize({ width: i === 1 ? 1400 : 390, height: 980 });
     await page.click("#new");
+    await page.waitForSelector("#workspace");
+    assert(!(await page.isVisible("#viewPublic")));
+    assert(await page.isDisabled("#png"));
+    await page.click("#save");
+    await text("#error-full_name", "Escribe el nombre");
+    await text("#error-member_number", "Escribe el número");
+    assert.equal(
+      await page.evaluate(() => document.activeElement.id),
+      "member_number",
+    );
+    await page.setInputFiles("#photo", {
+      name: "roto.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("no es una imagen"),
+    });
+    await text("#error-photo", "No pudimos leer");
     await page.setInputFiles("#photo", {
       name: "test.png",
       mimeType: "image/png",
-      buffer: Buffer.from(photo, "base64"),
+      buffer: photo,
     });
     await page.waitForSelector("#zoom:enabled");
-    const name =
-      i === 1
-        ? "Miembro de Prueba Uno"
-        : "Alejandra Valentina de los Ángeles del Río Santa María de la Cruz Fernández Salvatierra de la Torre Villanueva del Campo Rodríguez de los Santos";
+    const before = await page.getAttribute("#cropped", "src");
+    await page.locator("#stage").scrollIntoViewIfNeeded();
+    const box = await page.locator("#stage").boundingBox();
+    await page.mouse.move(box.x + 80, box.y + 70);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y + 70, { steps: 3 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (src) => document.getElementById("cropped").src !== src,
+      before,
+    );
     for (const [k, v] of Object.entries({
-      full_name: name,
+      full_name: names[i - 1],
       city: "Lima, Perú",
       email:
         i === 1
           ? "test@example.org"
           : "contacto.de.membresia.extra.largo@example.org",
-      member_number: "SO-2026-00" + i + "-COM",
+      member_number: "so202600" + i,
+      expires_on: "2099-12-31",
     }))
       await page.fill("#editor [name=" + k + "]", v);
     await page.click("#save");
-    await page.waitForFunction(
-      (n) => document.querySelectorAll("#list a").length === n,
-      i,
-    );
+    await page.waitForSelector("#done");
+    await text("#doneTitle", "Credencial guardada");
+    assert.equal(await page.inputValue("#member_number"), `SO-2026-00${i}-COM`);
+    await page.click("#doneCopy");
+    await text("#doneCopy", "Enlace copiado");
+    urls.push(await clipboard());
+    assert(urls.at(-1).endsWith(await link()));
 
-    await page.locator("#list button").first().click();
-    await page.waitForFunction(
-      () =>
-        document
-          .getElementById("contactHint")
-          .textContent.includes("Lima, Perú · ") &&
-        document
-          .getElementById("contactHint")
-          .textContent.includes("@example.org"),
-    );
-    urls.push(await page.locator("#list a").first().getAttribute("href"));
-    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    // Con cambios pendientes no se ofrece el QR ni las descargas.
+    await page.fill("#city", "Cusco, Perú");
+    await text("#saved", "Cambios sin guardar");
+    assert(!(await page.isVisible("#viewPublic")));
+    assert.equal(await link(), null);
+    assert(await page.isDisabled("#png"));
+    assert(await page.isDisabled("#pdf"));
+    // Volver al valor guardado los habilita otra vez.
+    await page.fill("#city", "Lima, Perú");
+    await page.waitForSelector("#viewPublic");
+    assert(urls.at(-1).endsWith(await link()));
+
+    await page.click("#memberMode");
+    await save("png", "member.png");
+    await save("pdf", "member.pdf");
+    const verified = python("verify.py", dir, urls.at(-1), "member");
+    await page.click("#privateMode");
     await save("png", i + ".png");
     await save("pdf", i + ".pdf");
-    await page.screenshot({ path: dir + i + "-ui.png", fullPage: true });
+    await verified;
+    await fits();
+    await shot(i + "-ui");
+    await page.click("#back");
+    await page.waitForFunction(
+      (n) => document.querySelectorAll("#list li").length === n,
+      i,
+    );
+    await fits();
+    await shot(i + "-lista");
   }
   assert.notEqual(...urls);
   await writeFile(dir + "urls.json", JSON.stringify(urls));
+
+  // Buscar en la lista, ver como miembro, copiar y volver al mismo lugar
+  const rows = page.locator("#list li");
+  for (const [query, count] of [
+    ["ANGELES", 1],
+    ["so2026 001", 1],
+    ["comunidad", 2],
+    ["activa", 2],
+    ["inactiva", 0],
+  ]) {
+    await page.fill("#search", query);
+    assert.equal(await rows.count(), count, query);
+  }
+  await page.waitForSelector("#empty");
+  await page.fill("#search", "uno");
+  await rows.locator(".copy").click();
+  assert.equal(await clipboard(), urls[0]);
+  await rows.locator(".view").click();
+  await page.waitForSelector("#viewer[open]");
+  assert(urls[0].endsWith(await page.getAttribute("#viewerOpen", "href")));
+  await shot("visor");
+  await page.click("#viewerClose");
+  await rows.locator(".edit").click();
+  await page.waitForSelector("#workspace");
+  assert.equal(await page.inputValue("#full_name"), names[0]);
+  assert(await page.locator("#categories input").first().isDisabled());
+
+  // Atrás con cambios pide confirmación y no pierde lo escrito.
+  await page.fill("#city", "Tacna, Perú");
+  await page.goBack();
+  await page.waitForSelector("#ask[open]");
+  await page.click("#askNo");
+  assert.equal(await page.inputValue("#city"), "Tacna, Perú");
+  await page.click("#save");
+  await text("#doneTitle", "Cambios guardados");
+  await page.fill("#city", "Se descarta");
+  await page.click("#back");
+  await page.click("#askYes");
+  await page.waitForSelector("#directory");
+  assert.equal(await page.inputValue("#search"), "uno");
+  assert.equal(await rows.count(), 1);
+  await page.fill("#search", "tacna");
+  assert.equal(await rows.count(), 1);
+
+  // Duplicados, categorías y fechas
+  await page.fill("#search", "");
+  await page.click("#new");
+  await page.fill("#full_name", "Prueba duplicada");
+  await page.fill("#member_number", "SO-2026-001-COM");
+  await page.click("#save");
+  await text("#error-member_number", "ya está registrado");
+  await page.fill("#member_number", "SO-2026-010-COM");
+  for (const category of ["DIG", "AI", "AIP"]) {
+    await page.check(`#categories [value=${category}]`);
+    assert.equal(
+      await page.inputValue("#member_number"),
+      "SO-2026-010-" + category,
+    );
+  }
+  await page.fill("#email", "sin-arroba");
+  await page.fill("#expires_on", "2000-01-01");
+  await page.click("#save");
+  await text("#error-expires_on", "Revisa la fecha de vencimiento");
+  await text("#error-email", "Revisa el correo");
+  await page.click("#back");
+  await page.click("#askYes");
+  await page.waitForSelector("#directory");
+
+  await page.click("#tools summary");
   await save("excel", "test.xlsx");
   await save("zip", "test.zip");
-  await page.click("#new");
-  await page.fill("#editor [name=member_number]", "SO-2026-001-COM");
-  await page.fill("#editor [name=full_name]", "Prueba duplicada");
-  await page.fill("#editor [name=city]", "Lima");
-  await page.fill("#editor [name=email]", "test@example.org");
-  await page.setInputFiles("#photo", {
-    name: "test.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(photo, "base64"),
-  });
-  await page.waitForSelector("#zoom:enabled");
-  await page.click("#save");
-  await page.waitForSelector("text=Ese número de miembro ya está registrado.");
-  execFileSync("python", ["verify.py"], { stdio: "inherit" });
+  await save("backup", "miembros.json");
+  await page.setInputFiles("#file", dir + "miembros.json");
+  await text("#notice", "Registro 1 del respaldo");
+
+  // El miembro busca su nombre y abre la página del QR en el celular.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(site.url);
+  const bar = await page.locator(".query-bar").boundingBox();
+  const marks = await page.locator(".marks").boundingBox();
+  assert(bar.y + bar.height < 300 && marks.y > bar.y + bar.height);
+  await page.fill("#query", "prueba uno");
+  await page.getByRole("option").click();
+  await page.waitForSelector("#verify");
+  assert(urls[0].endsWith(new URL(page.url()).pathname));
+  await text("#publicCity", "Tacna, Perú");
+  await fits();
+  await page.click("#enlarge");
+  await page.waitForSelector("#viewer[open]");
+  await page.click("#viewerClose");
+  await save("getCard", "publica.png");
+
+  // Cerrar sesión vuelve al acceso.
+  await page.goto(site.url + "admin");
+  await page.click("#logout");
+  await page.waitForSelector("#login");
+
+  assert.deepEqual(errors, []);
+  await python("verify.py");
+  console.log("Acceso, editor, lista, búsqueda y descargas OK");
 } finally {
   await browser?.close();
-  await server.close();
+  await site.close();
 }

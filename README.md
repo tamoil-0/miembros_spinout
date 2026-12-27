@@ -1,24 +1,48 @@
-﻿# Membresías SpinOut
+# Membresías SpinOut
 
-Aplicación Vite independiente de IRF. La ruta / abre el panel de administración y /spinout/{uuid} consulta una membresía sin correo mediante get_spinout_member. Los QR siempre usan miembros.spinoutworld.org.
+El sitio de miembros se sirve en `https://miembros.spinoutworld.org`. El generador de IRF está en un repositorio independiente.
 
-## Configuración
+- `/` y `/ver-mi-credencial` abren el buscador público.
+- `/spinout/{uuid}` muestra la credencial, su estado y las descargas sin correo. El QR y el botón para copiar el enlace usan la URL de `config.js`.
+- `/admin` requiere una sesión de Supabase y `app_metadata.spinout_admin = true`. Las políticas RLS de SpinOut deben restringir el directorio y las escrituras a administradores.
 
-Usa Node 22 y npm ci. Crea .env.local con VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY. Configura ambas variables en Vercel. Usa exclusivamente la clave publicable. El panel requiere app_metadata.spinout_admin igual a true y las políticas RLS del proyecto SpinOut.
+## Instalación y publicación
 
-Ejecuta npm run dev. Sin variables, el servidor de desarrollo permite pruebas temporales en memoria. El build de producción exige configuración y autenticación para administrar.
+Usa Node 22 y `npm ci`. Configura `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en `.env.local` y en Vercel. Usa solo la clave publicable. `npm run dev` inicia Vite. Sin configuración, únicamente el editor en desarrollo permite pruebas en memoria. En producción, sin configuración no se habilita el panel.
 
-## Uso
+Antes de publicar, revisa la definición de `public.get_spinout_member(uuid)` y las restricciones de la tabla en el proyecto **SpinOut**. El esquema anterior no se incluye en este repositorio.
 
-Inicia sesión, elige Nueva credencial, carga una foto y ajusta su encuadre. Escribe los datos y guarda antes de descargar. El número es permanente y sigue el patrón SO-AAAA-NNN-COM. Edita el estado desde Directorio para actualizar la consulta pública. La foto, la ciudad y el correo son opcionales. Sin foto se muestran iniciales.
+```sql
+select pg_get_functiondef('public.get_spinout_member(uuid)'::regprocedure);
+select conname, pg_get_constraintdef(oid)
+from pg_constraint
+where conrelid = 'public.spinout_members'::regclass and contype = 'c';
+```
 
-El respaldo JSON permite importar registros nuevos conservando sus UUID. No sobrescribe duplicados. Excel, ZIP, JSON y las descargas privadas pueden contener datos personales. Guárdalos fuera de Git.
+Aplica `supabase/lookup.sql` en el editor SQL de ese proyecto antes de desplegar el frontend. La migración necesita la tabla existente, la función de los QR con retorno JSON o JSONB y los roles de Supabase. Conserva los UUID. Añade la fecha opcional `expires_on`, limita la respuesta del QR a los campos públicos y crea la búsqueda y sus contadores privados. La transacción actualiza los dos CHECK originales de Comunidad para admitir también DIG, AI y AIP, comprobar que el código corresponda a la categoría y validar la fecha de vencimiento si existe. Mantiene el bloqueo de cambios de UUID y código.
+
+No subas el PDF de referencia, credenciales personales, respaldos ni archivos de entorno. Vercel compila con `npm run build` y sirve `dist`. Las rutas de entrada y la cabecera noindex se configuran en `vercel.json`.
+
+## Consultas públicas
+
+La búsqueda usa `search_spinout_members` con POST. Admite el código completo sin espacios ni guiones. Por nombre devuelve como máximo cinco sugerencias con solo nombre y categoría. Al elegir o confirmar un nombre completo único devuelve un UUID. Cuando el nombre normalizado se repite, se requiere el código.
+
+El servidor acepta hasta 30 búsquedas por minuto por dirección informada por el proxy de Supabase. Sin cabeceras de IP, la cuota es compartida. Los contadores usan hashes por minuto y se depuran con las siguientes búsquedas. No se guardan consultas. La verificación por QR continúa usando `get_spinout_member`.
+
+## Administración
+
+La lista de miembros es la pantalla inicial. Desde cada fila se edita la membresía, se ve como la ve el miembro o se copia su enlace. Al volver del editor se conservan la búsqueda y la posición.
+
+Elige Nueva credencial, categoría y número con el formato SO-AAAA-NNN seguido del sufijo COM, DIG, AI o AIP. El número y la categoría quedan fijos al guardar. La foto, ciudad, fecha de vencimiento y correo son opcionales. Sin foto se muestran iniciales. Para encuadrarla, arrástrala dentro del círculo o usa las flechas del teclado. Una credencial vence tras el último día de vigencia en Lima. Sin fecha se conserva su estado registrado.
+
+Alterna entre Vista privada y Vista del miembro. Las descargas individuales usan la vista elegida. El enlace del QR y las descargas solo están disponibles cuando no hay cambios sin guardar. El directorio permite editar el estado. Excel, ZIP, respaldo JSON y descargas privadas pueden contener información personal. La importación conserva UUID y rechaza números duplicados.
+
+Las cuatro plantillas e insignias en `public/cards/` proceden del PDF de referencia sin datos de ejemplo. La vista y las descargas usan el mismo dibujo en `card.js`.
 
 ## Pruebas
 
-- npm run build compila en dist.
-- npm test usa Chrome, Python con PyMuPDF, OpenCV, NumPy, openpyxl y Pillow. Prueba el editor con registros temporales y decodifica QR de las descargas en test-output.
-- npm run check después del build consulta permisos anónimos reales y un UUID inexistente. Simula una respuesta pública inactiva. No crea registros ni prueba el acceso del administrador.
-- npm audit revisa dependencias.
-
-La plantilla en public/base.png procede del PDF de SpinOut sin los datos variables. El ajuste de foto reutiliza el cálculo de cobertura del generador IRF. Las categorías se configuran en config.js. La plantilla y las validaciones actuales admiten solo Comunidad.
+- `npm run local` abre el sitio completo en `http://127.0.0.1:5190/` con miembros ficticios en memoria. No lee `.env.local` ni se conecta a Supabase. El acceso local aparece en la terminal.
+- `npm run build` compila el sitio.
+- `npm test` prueba con ese mismo entorno ficticio el acceso, el editor, la lista, la búsqueda, las dos vistas, la exportación de PNG, PDF, Excel y ZIP y la lectura de QR. Requiere Chrome y Python con PyMuPDF, OpenCV, NumPy y openpyxl. Los archivos temporales se generan en `test-output/`.
+- `npm run check` después del build verifica el bloqueo de lectura anónima real y un UUID inexistente. Las pruebas de búsqueda, estados y botones interceptan las consultas en el navegador. `SPINOUT_BUILD_DIR` permite comprobar otra carpeta de compilación.
+- `psql -X -f supabase/test-lookup.sql` se ejecuta solo contra una base PostgreSQL local, vacía y desechable. Crea roles y un esquema mínimo, aplica la migración y revierte los registros de prueba. No se ejecuta en producción.

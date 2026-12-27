@@ -4,29 +4,159 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#0c0d10" />
     <title>Membresías · SpinOut</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header>
-      <strong>SpinOut <span>/ Membresías</span></strong
-      ><button hidden id="logout">Cerrar sesión</button>
+      <img src="/spinout.png" width="125" height="30" alt="SpinOut" />
+      <nav>
+        <a id="lookupLink" href="/">Ver mi credencial</a>
+        <a id="adminLink" href="/admin" hidden>Administración</a>
+        <button hidden id="logout" class="quiet">Cerrar sesión</button>
+      </nav>
     </header>
     <main>
       <p id="notice" role="status"></p>
-      <form id="login" hidden>
+      <a id="retry" class="button primary" href="/" hidden
+        >Buscar mi credencial</a
+      >
+
+      <form id="login" method="post" novalidate hidden>
         <h1>Acceso administrativo</h1>
-        <label>Correo<input type="email" required name="email" /></label
-        ><label
-          >Contraseña<input type="password" required name="password" /></label
-        ><button class="primary">Ingresar</button>
+        <div class="field">
+          <label for="loginEmail">Correo</label>
+          <input
+            id="loginEmail"
+            type="email"
+            required
+            name="email"
+            autocomplete="username"
+            aria-describedby="error-loginEmail"
+          />
+          <p class="error" id="error-loginEmail"></p>
+        </div>
+        <div class="field">
+          <label for="loginPassword">Contraseña</label>
+          <div class="password">
+            <input
+              id="loginPassword"
+              type="password"
+              required
+              name="password"
+              autocomplete="current-password"
+              aria-describedby="error-loginPassword"
+            />
+            <button
+              type="button"
+              id="showPassword"
+              class="quiet"
+              aria-controls="loginPassword"
+              aria-label="Mostrar contraseña"
+            >
+              Mostrar
+            </button>
+          </div>
+          <p class="error" id="error-loginPassword"></p>
+        </div>
+        <p class="error" id="loginError" role="alert"></p>
+        <button class="primary" id="loginButton">Ingresar</button>
       </form>
+
+      <section id="lookup" hidden aria-labelledby="lookupTitle">
+        <h1 id="lookupTitle">Ver mi credencial</h1>
+        <form id="lookupForm" role="search">
+          <label for="query">Escribe tu código o tu nombre completo</label>
+          <div class="query-bar">
+            <input
+              id="query"
+              type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="suggestions"
+              aria-describedby="lookupHelp"
+              placeholder="SO-2026-009-COM"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              enterkeyhint="search"
+              maxlength="160"
+            />
+            <button class="primary" type="submit" aria-label="Buscar">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.3"
+                stroke-linecap="round"
+              >
+                <circle cx="10" cy="10" r="7" />
+                <path d="m15 15 6 6" />
+              </svg>
+              <span>Buscar</span>
+            </button>
+          </div>
+          <ul
+            id="suggestions"
+            role="listbox"
+            aria-label="Coincidencias"
+            hidden
+          ></ul>
+          <p id="lookupHelp">
+            Con 3 letras de tu nombre te mostramos coincidencias. El código
+            funciona con o sin guiones.
+          </p>
+          <p
+            id="lookupStatus"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          ></p>
+        </form>
+        <ul class="marks" aria-label="Categorías de membresía">
+          <li>
+            <img src="/cards/mark-COM.png" width="240" height="303" alt="" />
+            <span>Comunidad</span>
+          </li>
+          <li>
+            <img src="/cards/mark-DIG.png" width="240" height="303" alt="" />
+            <span>Digital</span>
+          </li>
+          <li>
+            <img src="/cards/mark-AI.png" width="240" height="303" alt="" />
+            <span>AI</span>
+          </li>
+          <li>
+            <img src="/cards/mark-AIP.png" width="240" height="303" alt="" />
+            <span>AI Premium</span>
+          </li>
+        </ul>
+      </section>
+
       <section id="verify" hidden>
+        <div class="card-frame">
+          <canvas
+            role="img"
+            aria-label="Credencial de membresía sin correo"
+          ></canvas>
+          <button id="enlarge" class="quiet">Ampliar credencial</button>
+        </div>
         <div class="identity">
-          <div id="state" role="status"></div>
-          <h1 id="holder"></h1>
-          <p id="level"></p>
-          <p hidden id="publicCity"></p>
+          <div class="who">
+            <div id="state" role="status"></div>
+            <h1 id="holder"></h1>
+            <p id="level"></p>
+          </div>
+          <div class="actions">
+            <button id="getCard" class="primary">Descargar PNG</button>
+            <button id="getPdf">Descargar PDF</button>
+            <button id="copyLink">Copiar enlace</button>
+            <button id="share" hidden>Compartir</button>
+            <p id="feedback" role="status"></p>
+          </div>
           <dl>
             <div>
               <dt>N.º de miembro</dt>
@@ -36,124 +166,285 @@
               <dt>Fecha de emisión</dt>
               <dd id="issued"></dd>
             </div>
+            <div hidden id="validity">
+              <dt>Válida hasta</dt>
+              <dd id="expiry"></dd>
+            </div>
+            <div hidden id="place">
+              <dt>Ciudad</dt>
+              <dd id="publicCity"></dd>
+            </div>
           </dl>
-          <div class="actions">
-            <button id="share" class="primary">Compartir enlace</button
-            ><button id="getCard">Guardar PNG</button>
-          </div>
-          <p id="feedback" role="status"></p>
         </div>
-        <canvas aria-label="Credencial de membresía sin correo"></canvas>
       </section>
+
       <section hidden id="admin">
-        <div class="row">
-          <h1>Credencial de membresía</h1>
-          <button id="new">+ Nueva credencial</button>
-        </div>
-        <div class="grid">
-          <form id="editor">
-            <label class="wide"
-              >Fotografía<input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                id="photo"
-            /></label>
-            <div class="wide sliders">
-              <label
-                >Zoom<input
-                  type="range"
-                  id="zoom"
-                  min="1"
-                  max="4"
-                  value="1"
-                  step=".01" /></label
-              ><label
-                >Horizontal<input
-                  type="range"
-                  id="x"
-                  min="-100"
-                  max="100"
-                  value="0" /></label
-              ><label
-                >Vertical<input
-                  type="range"
-                  id="y"
-                  min="-100"
-                  max="100"
-                  value="0"
-              /></label>
-            </div>
-            <label class="wide"
-              >Nombre completo<input
-                name="full_name"
-                required
-                minlength="2"
-                maxlength="160"
-            /></label>
-            <label class="wide"
-              >Categoría<select name="category"></select
-            ></label>
-            <label class="wide"
-              >N.º de miembro<input
-                name="member_number"
-                required
-                pattern="SO-[0-9]{4}-[0-9]{3}-COM"
-                placeholder="SO-2026-009-COM"
-            /></label>
-            <label>Emisión<input type="date" required name="issued_on" /></label
-            ><label
-              >Estado<select name="status">
-                <option>ACTIVA</option>
-                <option>INACTIVA</option>
-              </select></label
-            >
-            <label class="wide"
-              >Ciudad y país<input
-                name="city"
+        <div id="directory">
+          <div class="title-row">
+            <h1>Miembros</h1>
+            <button id="new" class="primary">Nueva credencial</button>
+          </div>
+          <div class="toolbar">
+            <div class="field">
+              <label for="search">Buscar miembro</label>
+              <input
+                id="search"
+                type="search"
                 autocomplete="off"
-                placeholder="Lima, Perú"
-                maxlength="80"
-            /></label>
-            <label class="wide"
-              >Correo<input
-                type="email"
-                name="email"
-                autocomplete="off"
-                placeholder="nombre@ejemplo.org"
-                maxlength="150"
-            /></label>
-            <button class="primary wide" id="save">Guardar membresía</button>
-          </form>
-          <div class="preview">
-            <canvas id="card"></canvas>
-            <div class="row">
-              <a hidden target="_blank" rel="noopener" id="viewPublic"
-                >Ver página pública ↗</a
-              ><span id="saved">Borrador</span
-              ><button id="png">Descargar PNG</button
-              ><button id="pdf">PDF</button>
+                placeholder="Nombre, número, categoría, estado o ciudad"
+              />
             </div>
-            <small id="contactHint"></small
-            ><small
-              >El PNG y el PDF del panel incluyen los datos de contacto
-              ingresados. El QR solo muestra la ciudad.</small
-            >
+            <details id="tools">
+              <summary>Exportar e importar</summary>
+              <div class="menu">
+                <button id="excel">Descargar Excel</button>
+                <button id="zip">Descargar ZIP de credenciales</button>
+                <button id="backup">Descargar respaldo JSON</button>
+                <button id="import">Importar respaldo JSON</button>
+                <input hidden id="file" type="file" accept=".json" />
+              </div>
+            </details>
+          </div>
+          <p id="count" role="status"></p>
+          <ul id="list"></ul>
+          <div id="empty" hidden>
+            <p id="emptyText"></p>
+            <button id="emptyAction"></button>
           </div>
         </div>
-        <div class="row">
-          <h2>Directorio</h2>
-          <button id="excel">Excel</button><button id="zip">ZIP</button
-          ><button id="backup">Respaldo JSON</button
-          ><button id="import">Importar JSON</button
-          ><input hidden id="file" type="file" accept=".json" />
+
+        <div id="workspace" hidden>
+          <button id="back" class="quiet">Volver a la lista</button>
+          <div class="title-row">
+            <h1 id="editorTitle" tabindex="-1">Nueva credencial</h1>
+            <span id="saved" role="status"></span>
+          </div>
+          <div id="done" hidden role="status">
+            <p>
+              <strong id="doneTitle"></strong>
+              <span id="doneText"></span>
+            </p>
+            <div class="done-actions">
+              <button id="doneCopy">Copiar enlace</button>
+              <button id="another">Crear otra credencial</button>
+              <button id="doneBack">Ver la lista</button>
+            </div>
+          </div>
+          <div class="grid">
+            <form id="editor" novalidate>
+              <fieldset>
+                <legend>1. Categoría y número</legend>
+                <div
+                  id="categories"
+                  role="radiogroup"
+                  aria-label="Categoría"
+                ></div>
+                <div class="field">
+                  <label for="member_number">N.º de miembro</label>
+                  <input
+                    id="member_number"
+                    name="member_number"
+                    required
+                    maxlength="24"
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    placeholder="SO-2026-009-COM"
+                    aria-describedby="error-member_number numberHint"
+                  />
+                  <p class="error" id="error-member_number"></p>
+                  <p class="hint" id="numberHint"></p>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>2. Datos del miembro</legend>
+                <div class="field">
+                  <label for="full_name">Nombre completo</label>
+                  <input
+                    id="full_name"
+                    name="full_name"
+                    required
+                    maxlength="160"
+                    autocomplete="off"
+                    aria-describedby="error-full_name"
+                  />
+                  <p class="error" id="error-full_name"></p>
+                </div>
+                <div class="field">
+                  <label for="city">Ciudad y país (opcional)</label>
+                  <input
+                    id="city"
+                    name="city"
+                    autocomplete="off"
+                    placeholder="Lima, Perú"
+                    maxlength="80"
+                    aria-describedby="error-city"
+                  />
+                  <p class="error" id="error-city"></p>
+                </div>
+                <div class="field">
+                  <label for="email">Correo (opcional)</label>
+                  <input
+                    id="email"
+                    type="email"
+                    name="email"
+                    autocomplete="off"
+                    placeholder="nombre@ejemplo.org"
+                    maxlength="150"
+                    aria-describedby="error-email emailHint"
+                  />
+                  <p class="error" id="error-email"></p>
+                  <p class="hint" id="emailHint">
+                    Solo aparece en la vista privada.
+                  </p>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>3. Fotografía (opcional)</legend>
+                <div class="photo">
+                  <div
+                    id="stage"
+                    role="group"
+                    aria-label="Encuadre de la foto. Usa las flechas para moverla."
+                    aria-describedby="photoHint"
+                  >
+                    <img id="cropped" alt="" draggable="false" hidden />
+                  </div>
+                  <div class="photo-tools">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      id="photo"
+                      class="visually-hidden"
+                      aria-describedby="error-photo"
+                    />
+                    <label for="photo" class="button" id="photoLabel"
+                      >Elegir foto</label
+                    >
+                    <button type="button" id="removePhoto" class="quiet" hidden>
+                      Quitar foto
+                    </button>
+                    <div class="field" id="zoomField" hidden>
+                      <label for="zoom">Acercar</label>
+                      <input
+                        type="range"
+                        id="zoom"
+                        min="1"
+                        max="4"
+                        value="1"
+                        step=".01"
+                        disabled
+                      />
+                    </div>
+                  </div>
+                </div>
+                <p class="error" id="error-photo"></p>
+                <p class="hint" id="photoHint"></p>
+              </fieldset>
+              <fieldset>
+                <legend>4. Vigencia</legend>
+                <div class="pair">
+                  <div class="field">
+                    <label for="issued_on">Fecha de emisión</label>
+                    <input
+                      id="issued_on"
+                      type="date"
+                      required
+                      name="issued_on"
+                      aria-describedby="error-issued_on"
+                    />
+                    <p class="error" id="error-issued_on"></p>
+                  </div>
+                  <div class="field">
+                    <label for="expires_on">Válida hasta (opcional)</label>
+                    <input
+                      id="expires_on"
+                      type="date"
+                      name="expires_on"
+                      aria-describedby="error-expires_on"
+                    />
+                    <p class="error" id="error-expires_on"></p>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="status">Estado</label>
+                  <select id="status" name="status">
+                    <option value="ACTIVA">Activa</option>
+                    <option value="INACTIVA">Inactiva</option>
+                  </select>
+                </div>
+              </fieldset>
+              <div class="save-bar">
+                <p class="error" id="saveError" role="alert"></p>
+                <button class="primary" id="save">Guardar credencial</button>
+              </div>
+            </form>
+            <aside class="preview" aria-label="Vista previa">
+              <div class="live">
+                <canvas
+                  id="card"
+                  role="img"
+                  aria-label="Vista previa de la credencial"
+                ></canvas>
+              </div>
+              <div class="preview-tools">
+                <div
+                  class="preview-mode"
+                  role="group"
+                  aria-label="Vista previa y descargas"
+                >
+                  <button id="privateMode" aria-pressed="true">
+                    Vista privada
+                  </button>
+                  <button id="memberMode" aria-pressed="false">
+                    Vista del miembro
+                  </button>
+                </div>
+                <p class="hint" id="modeHint"></p>
+                <div class="actions">
+                  <button id="png">Descargar PNG</button>
+                  <button id="pdf">Descargar PDF</button>
+                  <a
+                    hidden
+                    class="button"
+                    target="_blank"
+                    rel="noopener"
+                    id="viewPublic"
+                    >Abrir enlace del QR</a
+                  >
+                </div>
+                <p class="hint" id="pendingHint"></p>
+              </div>
+            </aside>
+          </div>
         </div>
-        <input
-          id="search"
-          placeholder="Buscar por nombre, número, estado o ciudad"
-        />
-        <div id="list"></div>
       </section>
     </main>
+
+    <dialog id="viewer" aria-labelledby="viewerTitle">
+      <div class="viewer-bar">
+        <h2 id="viewerTitle"></h2>
+        <button id="viewerClose">Cerrar</button>
+      </div>
+      <div class="viewer-stage">
+        <canvas role="img" aria-label="Credencial ampliada"></canvas>
+      </div>
+      <div class="viewer-actions" id="viewerActions">
+        <button id="viewerCopy">Copiar enlace</button>
+        <a class="button" id="viewerOpen" target="_blank" rel="noopener"
+          >Abrir página pública</a
+        >
+      </div>
+    </dialog>
+
+    <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText">
+      <h2 id="askTitle"></h2>
+      <p id="askText"></p>
+      <form method="dialog">
+        <button value="no" id="askNo"></button>
+        <button value="yes" id="askYes" class="primary"></button>
+      </form>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

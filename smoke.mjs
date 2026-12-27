@@ -1,4 +1,4 @@
-﻿import { createClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import assert from "node:assert/strict";
 const db = createClient(
   process.env.VITE_SUPABASE_URL,
@@ -11,4 +11,7 @@ const missing = await db.rpc("get_spinout_member", {
 });
 assert.equal(missing.error, null);
 assert.equal(missing.data, null);
-console.log("API anónima OK");
+const empty = await db.rpc("search_spinout_members", { p_query: "", p_open: false });
+assert.equal(empty.error, null);
+assert.deepEqual(empty.data, { suggestions: [] });
+console.log("API anónima y búsqueda OK");
