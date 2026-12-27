@@ -7,6 +7,8 @@ export function initLookup(db) {
   const status = document.getElementById("lookupStatus");
   let timer, request;
   let active = -1;
+  let leaving = false;
+  const submit = form.querySelector("button");
 
   function highlight(index) {
     active = index;
@@ -23,6 +25,7 @@ export function initLookup(db) {
     clearTimeout(timer);
     request?.abort();
     form.removeAttribute("aria-busy");
+    submit.disabled = leaving = false;
     list.replaceChildren();
     list.hidden = true;
     input.setAttribute("aria-expanded", "false");
@@ -43,7 +46,7 @@ export function initLookup(db) {
       const mark = new Image();
       mark.alt = "";
       if (Object.hasOwn(categories, member.category))
-        mark.src = "/cards/mark-" + member.category + ".png";
+        mark.src = "/cards/badge-" + member.category + ".webp";
       item.append(mark, name, category);
       item.onmousedown = (e) => e.preventDefault();
       item.onclick = () => {
@@ -77,6 +80,7 @@ export function initLookup(db) {
     request = new AbortController();
     const { signal } = request;
     form.setAttribute("aria-busy", "true");
+    if (open) submit.disabled = true;
     status.textContent = "Buscando…";
     try {
       const {
@@ -96,6 +100,7 @@ export function initLookup(db) {
       } else if (error) throw error;
       else if (data.id) {
         status.textContent = "Abriendo tu credencial…";
+        leaving = true;
         location.assign(pageUrl(data.id));
       } else if (data.duplicate) {
         status.textContent =
@@ -111,10 +116,21 @@ export function initLookup(db) {
         status.textContent =
           "No pudimos buscar tu credencial. Vuelve a intentarlo en unos instantes.";
     } finally {
-      if (!signal.aborted) form.removeAttribute("aria-busy");
+      if (!signal.aborted) {
+        form.removeAttribute("aria-busy");
+        submit.disabled = leaving;
+      }
     }
   }
 
+  // En celular, al escribir se ocultan las insignias para que el campo y las
+  // coincidencias queden por encima del teclado.
+  const home = document.getElementById("lookup");
+  input.onfocus = () => {
+    if (!matchMedia("(max-width: 600px)").matches) return;
+    home.classList.add("searching");
+    scrollTo(0, 0);
+  };
   input.oninput = (event) => {
     reset();
     if (!event.isComposing) timer = setTimeout(() => search(false), 250);
@@ -139,12 +155,18 @@ export function initLookup(db) {
     }
   };
   document.addEventListener("pointerdown", (event) => {
-    if (!form.contains(event.target)) reset();
+    if (form.contains(event.target)) return;
+    reset();
+    if (!input.value) home.classList.remove("searching");
   });
   form.onfocusout = (event) => {
     if (event.relatedTarget && !form.contains(event.relatedTarget)) reset();
   };
   window.addEventListener("pagehide", reset);
   // En celular no se abre el teclado hasta que la persona toca el campo.
-  if (matchMedia("(hover: hover) and (pointer: fine)").matches) input.focus();
+  if (
+    matchMedia("(hover: hover) and (pointer: fine) and (min-width: 601px)")
+      .matches
+  )
+    input.focus();
 }

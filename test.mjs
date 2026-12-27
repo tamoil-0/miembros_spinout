@@ -202,6 +202,15 @@ try {
   await page.waitForSelector("#viewer[open]");
   assert(urls[0].endsWith(await page.getAttribute("#viewerOpen", "href")));
   await shot("visor");
+  await save("viewerPng", "visor-miembro.png");
+  await save("viewerPdf", "visor-miembro.pdf");
+  const [opened] = await Promise.all([
+    context.waitForEvent("page"),
+    page.click("#viewerOpen"),
+  ]);
+  await opened.waitForSelector("#verify");
+  assert.equal(await opened.innerText("#holder"), names[0]);
+  await opened.close();
   await page.click("#viewerClose");
   await rows.locator(".edit").click();
   await page.waitForSelector("#workspace");
@@ -224,6 +233,48 @@ try {
   assert.equal(await rows.count(), 1);
   await page.fill("#search", "tacna");
   assert.equal(await rows.count(), 1);
+
+  // Eliminar pide confirmación, informa los fallos y borra una sola vez.
+  await page.fill("#search", "");
+  await page.click("#new");
+  await page.fill("#full_name", "Prueba para eliminar");
+  await page.fill("#member_number", "SO-2026-777-COM");
+  const api = "**/rest/v1/spinout_members*";
+  // Si falla el guardado no se pierde lo escrito.
+  await page.route(api, (route) => route.abort());
+  await page.click("#save");
+  await text("#saveError", "No hay conexión");
+  assert.equal(await page.inputValue("#full_name"), "Prueba para eliminar");
+  await page.unroute(api);
+  let inserts = 0;
+  page.on("request", (q) => {
+    if (q.url().includes("/spinout_members") && q.method() === "POST")
+      inserts++;
+  });
+  await page.dblclick("#save");
+  await page.waitForSelector("#done");
+  assert.equal(inserts, 1);
+  const erased = "/spinout/" + page.url().split("editar=")[1];
+  await page.click("#remove");
+  await text("#askTitle", "Prueba para eliminar");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#ask", { state: "hidden" });
+  await page.click("#back");
+  assert.equal(await rows.count(), 3);
+  await page.route(api, (route) =>
+    route.fulfill({ status: 403, json: { code: "42501", message: "denied" } }),
+  );
+  await rows.first().locator(".delete").click();
+  await page.click("#askYes");
+  await text("#askError", "sesión venció");
+  await page.unroute(api);
+  await page.click("#askYes");
+  await text("#toast", "Se eliminó");
+  assert.equal(await rows.count(), 2);
+  const gone = await context.newPage();
+  await gone.goto(new URL(erased, site.url).href);
+  await gone.waitForSelector("text=Membresía no encontrada.");
+  await gone.close();
 
   // Duplicados, categorías y fechas
   await page.fill("#search", "");
@@ -259,9 +310,13 @@ try {
   // El miembro busca su nombre y abre la página del QR en el celular.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(site.url);
+  assert.equal(await page.locator(".badges img").count(), 4);
+  await fits();
+  // Al escribir, el campo queda en la mitad superior, lejos del teclado.
+  await page.click("#query");
+  await page.waitForSelector(".badges", { state: "hidden" });
   const bar = await page.locator(".query-bar").boundingBox();
-  const marks = await page.locator(".marks").boundingBox();
-  assert(bar.y + bar.height < 300 && marks.y > bar.y + bar.height);
+  assert(bar.y + bar.height < 340, "campo a " + bar.y);
   await page.fill("#query", "prueba uno");
   await page.getByRole("option").click();
   await page.waitForSelector("#verify");
@@ -270,7 +325,10 @@ try {
   await fits();
   await page.click("#enlarge");
   await page.waitForSelector("#viewer[open]");
-  await page.click("#viewerClose");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#viewer", { state: "hidden" });
+  assert.equal(await page.locator("a[href='/admin']").count(), 0);
+  assert(!(await page.innerText("body")).includes("@"));
   await save("getCard", "publica.png");
 
   // Cerrar sesión vuelve al acceso.

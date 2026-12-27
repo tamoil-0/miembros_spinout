@@ -34,12 +34,19 @@ const table = () => db.from("spinout_members");
 const notice = (t) => ($("notice").textContent = t);
 const offline = (e) =>
   !navigator.onLine || /failed to fetch|networkerror/i.test(e?.message || "");
-const explain = (e) =>
-  e.code === "23505"
-    ? "Ese número de miembro ya está registrado."
-    : offline(e)
-      ? "No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo."
-      : e.message || "No se pudo completar la operación.";
+// Los mensajes propios no llevan código. Los de Supabase llegan en inglés.
+function explain(e) {
+  if (e.code === "23505") return "Ese número de miembro ya está registrado.";
+  if (offline(e))
+    return "No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.";
+  if (e.code === "PGRST116")
+    return "Ese registro ya no existe o no tienes permiso para cambiarlo. Recarga la página.";
+  if (e.status === 401 || ["42501", "PGRST301", "PGRST303"].includes(e.code))
+    return "Tu sesión venció. Abre /admin en otra pestaña, ingresa y vuelve a intentarlo aquí.";
+  if (e.code || e.status || !e.message)
+    return "No se pudo completar la operación. Inténtalo de nuevo.";
+  return e.message;
+}
 const fail = (e) => {
   notice(explain(e));
   $("notice").scrollIntoView({ block: "center" });
@@ -99,6 +106,30 @@ async function copyLink(button, link) {
   button.timer = setTimeout(() => (button.textContent = label), 4000);
 }
 
+function toast(text) {
+  const node = $("toast");
+  node.textContent = text;
+  clearTimeout(node.timer);
+  node.timer = setTimeout(() => (node.textContent = ""), 6000);
+}
+
+// Descargar una sola vez aunque se pulse varias veces.
+async function saveCard(button, record, type) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Preparando…";
+  try {
+    await exportCard(
+      await draw(document.createElement("canvas"), record),
+      record,
+      type,
+    );
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
 // Mostrar la credencial al tamaño real de la pantalla para que el texto
 // pequeño se lea bien. Las descargas usan siempre el dibujo original.
 const shown = new Map();
@@ -126,7 +157,21 @@ async function openViewer(record, actions) {
   canvas.width = canvas.width;
   $("viewerTitle").textContent = record.full_name || "Credencial";
   $("viewerActions").hidden = !actions;
+  $("viewerError").textContent = "";
+  // La vista pública gira la credencial en el celular para verla más grande.
+  $("viewer").classList.toggle("turn", !actions);
   if (actions) {
+    for (const [button, type] of [
+      ["viewerPng", "png"],
+      ["viewerPdf", "pdf"],
+    ])
+      $(button).onclick = () => {
+        $("viewerError").textContent = "";
+        saveCard($(button), record, type).catch(() => {
+          $("viewerError").textContent =
+            "No pudimos preparar la descarga. Inténtalo de nuevo.";
+        });
+      };
     $("viewerCopy").onclick = () => copyLink($("viewerCopy"), url(record.id));
     $("viewerOpen").href = pageUrl(record.id);
     // Sin base de datos no existe una página pública que abrir.
@@ -142,16 +187,48 @@ $("viewer").onclick = (e) => {
   if (e.target === $("viewer")) $("viewer").close();
 };
 
-function ask({ title, text, yes, no }) {
+// Con action, la ventana espera el resultado y muestra ahí mismo un posible error.
+function ask({ title, text, yes, no, danger, action }) {
   const dialog = $("ask");
+  let accepted = false,
+    busy = false;
   $("askTitle").textContent = title;
   $("askText").textContent = text;
+  $("askError").textContent = "";
   $("askYes").textContent = yes;
+  $("askYes").className = danger ? "danger" : "primary";
   $("askNo").textContent = no;
-  dialog.returnValue = "no";
+  $("askYes").onclick = async () => {
+    if (busy) return;
+    if (action) {
+      busy = $("askYes").disabled = $("askNo").disabled = true;
+      $("askError").textContent = "";
+      $("askYes").textContent = "Procesando…";
+      try {
+        await action();
+      } catch (e) {
+        $("askError").textContent = explain(e);
+        return;
+      } finally {
+        busy = $("askYes").disabled = $("askNo").disabled = false;
+        $("askYes").textContent = yes;
+      }
+    }
+    accepted = true;
+    dialog.close();
+  };
+  $("askNo").onclick = () => dialog.close();
+  dialog.oncancel = (e) => {
+    if (busy) e.preventDefault();
+  };
   dialog.showModal();
+  $("askNo").focus();
   return new Promise((resolve) => {
-    dialog.onclose = () => resolve(dialog.returnValue === "yes");
+    dialog.onclose = () => {
+      // Chrome puede cerrar con Esc repetido aunque se cancele el evento.
+      if (busy) dialog.showModal();
+      else resolve(accepted);
+    };
   });
 }
 
@@ -434,6 +511,7 @@ function lockIdentity() {
     ? "Editar credencial"
     : "Nueva credencial";
   $("save").textContent = editing ? "Guardar cambios" : "Guardar credencial";
+  $("remove").hidden = !editing;
 }
 function open(m) {
   form.reset();
@@ -569,18 +647,36 @@ for (const k of ["png", "pdf"])
     validate(m);
     if (!editing || dirty())
       throw Error("Guarda la credencial antes de descargar.");
-    const record = showMember ? publicCard(m) : m;
-    $(k).disabled = true;
     try {
-      await exportCard(
-        await draw(document.createElement("canvas"), record),
-        record,
-        k,
-      );
+      await saveCard($(k), showMember ? publicCard(m) : m, k);
     } finally {
       refreshState();
     }
   });
+async function remove(m) {
+  const gone = await ask({
+    title: "¿Eliminar a " + m.full_name + "?",
+    text:
+      "Se borrará la credencial " +
+      m.member_number +
+      " y su QR dejará de funcionar. No se puede deshacer. Si solo quieres suspenderla, cambia su estado a Inactiva.",
+    yes: "Eliminar",
+    no: "Cancelar",
+    danger: true,
+    action: async () => {
+      if (db)
+        result(await table().delete().eq("id", m.id).select("id").single());
+    },
+  });
+  if (!gone) return;
+  members = members.filter((r) => r.id !== m.id);
+  if (id === m.id) baseline = null;
+  render();
+  if (location.hash) home();
+  else $("search").focus({ preventScroll: true });
+  toast("Se eliminó la credencial de " + m.full_name + ".");
+}
+$("remove").onclick = run(() => remove(members.find((m) => m.id === id)));
 $("doneCopy").onclick = () => copyLink($("doneCopy"), url(id));
 
 /* Lista */
@@ -645,15 +741,13 @@ function render() {
       const actions = element("div", "row-actions", "");
       for (const [name, label, action] of [
         ["edit", "Editar", () => (location.hash = "editar=" + m.id)],
-        [
-          "view",
-          "Ver como miembro",
-          run(() => openViewer(publicCard(m), true)),
-        ],
+        ["view", "Ver", run(() => openViewer(publicCard(m), true))],
         ["copy", "Copiar enlace", (e) => copyLink(e.currentTarget, url(m.id))],
+        ["delete", "Eliminar", run(() => remove(m))],
       ]) {
         const button = element("button", name, label);
         button.setAttribute("aria-description", m.full_name);
+        if (name === "delete") button.classList.add("danger");
         button.onclick = action;
         actions.append(button);
       }
@@ -797,17 +891,19 @@ $("file").onchange = run(async () => {
   if (
     !(await ask({
       title: "Importar respaldo",
-      text: "Se agregarán " + count + " a la lista de miembros.",
+      text: "Se agregará " + count + " a la lista de miembros.",
       yes: "Importar",
       no: "Cancelar",
+      action: async () => {
+        if (db) result(await table().insert(batch));
+      },
     }))
   )
     return;
-  if (db) result(await table().insert(batch));
   members = [...batch, ...members];
   $("tools").open = false;
   render();
-  notice("Se importó " + count + ".");
+  toast("Se importó " + count + ".");
 });
 document.addEventListener("pointerdown", (e) => {
   if (!$("tools").contains(e.target)) $("tools").open = false;
@@ -874,8 +970,13 @@ $("login").onsubmit = async (e) => {
 $("logout").onclick = run(async () => {
   if (!(await canLeave())) return;
   baseline = null;
-  result(await db.auth.signOut());
-  location.assign("/admin");
+  $("logout").disabled = true;
+  try {
+    result(await db.auth.signOut());
+    location.assign("/admin");
+  } finally {
+    $("logout").disabled = false;
+  }
 });
 
 /* Página pública de una membresía */
@@ -888,9 +989,9 @@ async function showMembership() {
   notice("Consultando la membresía…");
   const { data: m, error } = await db.rpc("get_spinout_member", { p_id: uid });
   if (error)
-    throw Error(
-      "No pudimos verificar la membresía. Vuelve a cargar esta página.",
-    );
+    throw Object.assign(Error("No pudimos verificar la membresía."), {
+      retry: true,
+    });
   if (!m) throw Error("Membresía no encontrada.");
   const status = memberStatus(m);
   $("state").classList.toggle("active", status === "ACTIVA");
@@ -921,16 +1022,12 @@ async function showMembership() {
     ["getPdf", "pdf"],
   ]) {
     $(button).onclick = async () => {
-      $(button).disabled = true;
-      $("feedback").textContent = "Preparando " + type.toUpperCase() + "…";
+      $("feedback").textContent = "";
       try {
-        await exportCard(canvas, safe, type);
-        $("feedback").textContent = "";
+        await saveCard($(button), safe, type);
       } catch {
         $("feedback").textContent =
           "No pudimos descargar la credencial. Inténtalo de nuevo.";
-      } finally {
-        $(button).disabled = false;
       }
     };
   }
@@ -959,29 +1056,33 @@ async function showMembership() {
   });
 }
 
+function offerRetry(e) {
+  document.body.classList.add("message");
+  $("retry").hidden = false;
+  $("retry").textContent = e.retry ? "Reintentar" : "Ver mi credencial";
+  if (e.retry) $("retry").href = location.pathname;
+}
 async function start() {
   if (isPublic) {
     if (path === "/" || path === "/ver-mi-credencial") {
       document.title = "Ver mi credencial · SpinOut";
-      $("lookupLink").hidden = true;
-      $("adminLink").hidden = false;
+      document.body.classList.add("home");
       $("lookup").hidden = false;
       initLookup(db);
       return;
     }
-    $("lookupLink").textContent = "Buscar otra credencial";
     try {
       await showMembership();
+      $("lookupLink").hidden = false;
     } catch (e) {
-      document.body.classList.add("message");
-      $("lookupLink").hidden = true;
-      $("retry").hidden = false;
+      offerRetry(e);
       throw e;
     }
     return;
   }
   document.title = "Administración · SpinOut";
-  $("lookupLink").textContent = "Buscador";
+  document.body.classList.add("private");
+  $("area").hidden = false;
   if (!demo) {
     if (!db) throw Error("Falta configurar Supabase.");
     const { session } = result(await db.auth.getSession());
@@ -991,20 +1092,34 @@ async function start() {
     }
     $("logout").hidden = false;
     notice("Cargando miembros…");
-    const { user } = result(await db.auth.getUser());
-    if (user.app_metadata.spinout_admin !== true)
+    const { data, error } = await db.auth.getUser();
+    if (error && !offline(error) && [401, 403].includes(error.status)) {
+      // La sesión guardada ya no es válida.
+      await db.auth.signOut({ scope: "local" });
+      notice("Tu sesión venció. Ingresa de nuevo.");
+      $("logout").hidden = true;
+      $("login").hidden = false;
+      return;
+    }
+    if (!error && data.user.app_metadata.spinout_admin !== true)
       throw Error(
         "Esta cuenta no tiene acceso administrativo. Cierra sesión e ingresa con otra.",
       );
-    for (let offset = 0; ; offset += 25) {
-      const rows = result(
-        await table()
-          .select("*")
-          .order("id")
-          .range(offset, offset + 24),
-      );
-      members.push(...rows);
-      if (rows.length < 25) break;
+    try {
+      if (error) throw error;
+      for (let offset = 0; ; offset += 25) {
+        const rows = result(
+          await table()
+            .select("*")
+            .order("id")
+            .range(offset, offset + 24),
+        );
+        members.push(...rows);
+        if (rows.length < 25) break;
+      }
+    } catch (e) {
+      offerRetry({ retry: true });
+      throw e;
     }
     // Lo más reciente primero.
     members.sort((a, b) =>
@@ -1020,7 +1135,7 @@ async function start() {
     input.value = code;
     input.defaultChecked = code === "COM";
     const mark = new Image();
-    mark.src = "/cards/mark-" + code + ".png";
+    mark.src = "/cards/badge-" + code + ".webp";
     mark.alt = "";
     option.append(input, mark, label.replace("SpinOut ", ""));
     $("categories").append(option);

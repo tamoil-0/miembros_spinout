@@ -35,10 +35,12 @@ try {
     "noindex",
   );
   assert(!(await page.isVisible("#login")));
-  await page.click("#adminLink");
+  // La vista pública no ofrece controles de administración.
+  assert.equal(await page.locator("a[href='/admin']").count(), 0);
+  await page.goto(root + "admin");
   await page.waitForSelector("#login");
   assert(!(await page.isVisible("#admin")));
-  await page.click("#lookupLink");
+  await page.click(".brand");
   await page.waitForSelector("#query");
   // Esta consulta real usa un UUID al azar y no escribe nada.
   await page.goto(root + "spinout/" + id);

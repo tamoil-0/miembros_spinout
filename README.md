@@ -4,6 +4,7 @@ El sitio de miembros se sirve en `https://miembros.spinoutworld.org`. El generad
 
 - `/` y `/ver-mi-credencial` abren el buscador público.
 - `/spinout/{uuid}` muestra la credencial, su estado y las descargas sin correo. El QR y el botón para copiar el enlace usan la URL de `config.js`.
+- La vista pública no enlaza al panel. Los administradores entran directamente a `/admin`.
 - `/admin` requiere una sesión de Supabase y `app_metadata.spinout_admin = true`. Las políticas RLS de SpinOut deben restringir el directorio y las escrituras a administradores.
 
 ## Instalación y publicación
@@ -31,13 +32,13 @@ El servidor acepta hasta 30 búsquedas por minuto por dirección informada por e
 
 ## Administración
 
-La lista de miembros es la pantalla inicial. Desde cada fila se edita la membresía, se ve como la ve el miembro o se copia su enlace. Al volver del editor se conservan la búsqueda y la posición.
+La lista de miembros es la pantalla inicial. Desde cada fila se edita la membresía, se ve como la ve el miembro, se copia su enlace o se elimina tras confirmar. Eliminar borra el registro y su QR deja de funcionar. Para suspenderla sin borrarla, usa el estado Inactiva. Al volver del editor se conservan la búsqueda y la posición.
 
 Elige Nueva credencial, categoría y número con el formato SO-AAAA-NNN seguido del sufijo COM, DIG, AI o AIP. El número y la categoría quedan fijos al guardar. La foto, ciudad, fecha de vencimiento y correo son opcionales. Sin foto se muestran iniciales. Para encuadrarla, arrástrala dentro del círculo o usa las flechas del teclado. Una credencial vence tras el último día de vigencia en Lima. Sin fecha se conserva su estado registrado.
 
 Alterna entre Vista privada y Vista del miembro. Las descargas individuales usan la vista elegida. El enlace del QR y las descargas solo están disponibles cuando no hay cambios sin guardar. El directorio permite editar el estado. Excel, ZIP, respaldo JSON y descargas privadas pueden contener información personal. La importación conserva UUID y rechaza números duplicados.
 
-Las cuatro plantillas e insignias en `public/cards/` proceden del PDF de referencia sin datos de ejemplo. La vista y las descargas usan el mismo dibujo en `card.js`.
+Las insignias `badge-*.webp` y `logo.webp` son recortes de esas mismas plantillas. Las cuatro plantillas e insignias en `public/cards/` proceden del PDF de referencia sin datos de ejemplo. La vista y las descargas usan el mismo dibujo en `card.js`.
 
 ## Pruebas
 

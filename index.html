@@ -6,22 +6,25 @@
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#0c0d10" />
     <title>Membresías · SpinOut</title>
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header>
-      <img src="/spinout.png" width="125" height="30" alt="SpinOut" />
+      <a class="brand" href="/" aria-label="SpinOut, inicio">
+        <img src="/logo.webp" width="371" height="90" alt="SpinOut" />
+      </a>
+      <span id="area" hidden>Administración</span>
       <nav>
-        <a id="lookupLink" href="/">Ver mi credencial</a>
-        <a id="adminLink" href="/admin" hidden>Administración</a>
+        <a id="lookupLink" href="/" hidden>Buscar otra credencial</a>
         <button hidden id="logout" class="quiet">Cerrar sesión</button>
       </nav>
     </header>
     <main>
       <p id="notice" role="status"></p>
-      <a id="retry" class="button primary" href="/" hidden
-        >Buscar mi credencial</a
-      >
+      <a id="retry" class="button primary" href="/" hidden></a>
 
       <form id="login" method="post" novalidate hidden>
         <h1>Acceso administrativo</h1>
@@ -65,9 +68,37 @@
       </form>
 
       <section id="lookup" hidden aria-labelledby="lookupTitle">
-        <h1 id="lookupTitle">Ver mi credencial</h1>
+        <h1 id="lookupTitle">Tu membresía <em>SpinOut</em></h1>
+        <div class="badges">
+          <img
+            src="/cards/badge-COM.webp"
+            width="480"
+            height="602"
+            alt="Insignia de miembro SpinOut Comunidad"
+          />
+          <img
+            src="/cards/badge-DIG.webp"
+            width="480"
+            height="602"
+            alt="Insignia de miembro SpinOut Digital"
+          />
+          <img
+            src="/cards/badge-AI.webp"
+            width="480"
+            height="602"
+            alt="Insignia de miembro SpinOut AI"
+          />
+          <img
+            src="/cards/badge-AIP.webp"
+            width="480"
+            height="602"
+            alt="Insignia de miembro SpinOut AI Premium"
+          />
+        </div>
         <form id="lookupForm" role="search">
-          <label for="query">Escribe tu código o tu nombre completo</label>
+          <label for="query" class="visually-hidden"
+            >Código o nombre completo</label
+          >
           <div class="query-bar">
             <input
               id="query"
@@ -76,28 +107,15 @@
               aria-autocomplete="list"
               aria-expanded="false"
               aria-controls="suggestions"
-              aria-describedby="lookupHelp"
-              placeholder="SO-2026-009-COM"
+              aria-describedby="lookupStatus"
+              placeholder="Código o nombre completo"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
               enterkeyhint="search"
               maxlength="160"
             />
-            <button class="primary" type="submit" aria-label="Buscar">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.3"
-                stroke-linecap="round"
-              >
-                <circle cx="10" cy="10" r="7" />
-                <path d="m15 15 6 6" />
-              </svg>
-              <span>Buscar</span>
-            </button>
+            <button class="primary" type="submit">Ver mi credencial</button>
           </div>
           <ul
             id="suggestions"
@@ -105,10 +123,6 @@
             aria-label="Coincidencias"
             hidden
           ></ul>
-          <p id="lookupHelp">
-            Con 3 letras de tu nombre te mostramos coincidencias. El código
-            funciona con o sin guiones.
-          </p>
           <p
             id="lookupStatus"
             role="status"
@@ -116,66 +130,44 @@
             aria-atomic="true"
           ></p>
         </form>
-        <ul class="marks" aria-label="Categorías de membresía">
-          <li>
-            <img src="/cards/mark-COM.png" width="240" height="303" alt="" />
-            <span>Comunidad</span>
-          </li>
-          <li>
-            <img src="/cards/mark-DIG.png" width="240" height="303" alt="" />
-            <span>Digital</span>
-          </li>
-          <li>
-            <img src="/cards/mark-AI.png" width="240" height="303" alt="" />
-            <span>AI</span>
-          </li>
-          <li>
-            <img src="/cards/mark-AIP.png" width="240" height="303" alt="" />
-            <span>AI Premium</span>
-          </li>
-        </ul>
       </section>
 
       <section id="verify" hidden>
-        <div class="card-frame">
-          <canvas
-            role="img"
-            aria-label="Credencial de membresía sin correo"
-          ></canvas>
-          <button id="enlarge" class="quiet">Ampliar credencial</button>
+        <div class="who">
+          <h1 id="holder"></h1>
+          <p id="level"></p>
+          <div id="state" role="status"></div>
         </div>
-        <div class="identity">
-          <div class="who">
-            <div id="state" role="status"></div>
-            <h1 id="holder"></h1>
-            <p id="level"></p>
-          </div>
-          <div class="actions">
-            <button id="getCard" class="primary">Descargar PNG</button>
-            <button id="getPdf">Descargar PDF</button>
-            <button id="copyLink">Copiar enlace</button>
-            <button id="share" hidden>Compartir</button>
-            <p id="feedback" role="status"></p>
-          </div>
-          <dl>
-            <div>
-              <dt>N.º de miembro</dt>
-              <dd id="serial"></dd>
-            </div>
-            <div>
-              <dt>Fecha de emisión</dt>
-              <dd id="issued"></dd>
-            </div>
-            <div hidden id="validity">
-              <dt>Válida hasta</dt>
-              <dd id="expiry"></dd>
-            </div>
-            <div hidden id="place">
-              <dt>Ciudad</dt>
-              <dd id="publicCity"></dd>
-            </div>
-          </dl>
+        <canvas
+          role="img"
+          aria-label="Credencial de membresía sin correo"
+        ></canvas>
+        <div class="actions">
+          <button id="getCard" class="primary">Descargar PNG</button>
+          <button id="getPdf">Descargar PDF</button>
+          <button id="copyLink">Copiar enlace</button>
+          <button id="share" hidden>Compartir</button>
+          <button id="enlarge">Ampliar</button>
         </div>
+        <p id="feedback" role="status"></p>
+        <dl>
+          <div>
+            <dt>N.º de miembro</dt>
+            <dd id="serial"></dd>
+          </div>
+          <div>
+            <dt>Fecha de emisión</dt>
+            <dd id="issued"></dd>
+          </div>
+          <div hidden id="validity">
+            <dt>Válida hasta</dt>
+            <dd id="expiry"></dd>
+          </div>
+          <div hidden id="place">
+            <dt>Ciudad</dt>
+            <dd id="publicCity"></dd>
+          </div>
+        </dl>
       </section>
 
       <section hidden id="admin">
@@ -191,7 +183,7 @@
                 id="search"
                 type="search"
                 autocomplete="off"
-                placeholder="Nombre, número, categoría, estado o ciudad"
+                placeholder="Nombre, número o ciudad"
               />
             </div>
             <details id="tools">
@@ -218,6 +210,7 @@
           <div class="title-row">
             <h1 id="editorTitle" tabindex="-1">Nueva credencial</h1>
             <span id="saved" role="status"></span>
+            <button id="remove" class="danger" hidden>Eliminar</button>
           </div>
           <div id="done" hidden role="status">
             <p>
@@ -424,27 +417,41 @@
     <dialog id="viewer" aria-labelledby="viewerTitle">
       <div class="viewer-bar">
         <h2 id="viewerTitle"></h2>
-        <button id="viewerClose">Cerrar</button>
+        <button id="viewerClose" class="close" aria-label="Cerrar">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M5 5l14 14M19 5L5 19" />
+          </svg>
+        </button>
       </div>
       <div class="viewer-stage">
         <canvas role="img" aria-label="Credencial ampliada"></canvas>
       </div>
-      <div class="viewer-actions" id="viewerActions">
+      <div class="actions" id="viewerActions">
+        <button id="viewerPng" class="primary">Descargar PNG</button>
+        <button id="viewerPdf">Descargar PDF</button>
         <button id="viewerCopy">Copiar enlace</button>
         <a class="button" id="viewerOpen" target="_blank" rel="noopener"
           >Abrir página pública</a
         >
       </div>
+      <p class="error" id="viewerError" role="alert"></p>
     </dialog>
 
-    <dialog id="ask" aria-labelledby="askTitle" aria-describedby="askText">
+    <dialog
+      id="ask"
+      role="alertdialog"
+      aria-labelledby="askTitle"
+      aria-describedby="askText"
+    >
       <h2 id="askTitle"></h2>
       <p id="askText"></p>
-      <form method="dialog">
-        <button value="no" id="askNo"></button>
-        <button value="yes" id="askYes" class="primary"></button>
-      </form>
+      <p class="error" id="askError" role="alert"></p>
+      <div class="ask-actions">
+        <button id="askNo"></button>
+        <button id="askYes" class="primary"></button>
+      </div>
     </dialog>
+    <p id="toast" role="status"></p>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

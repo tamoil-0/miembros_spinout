@@ -24,7 +24,12 @@ def check_card(root, stem, url, public=False):
         else:
             assert (email > 180).sum() > 300
         qr = image[945:1435, 2210:2705]
-        decoded = cv2.QRCodeDetector().detectAndDecode(qr)[0]
+        # OpenCV no reconoce algunos QR válidos a tamaño completo. Probar también reducidos.
+        for scale in (1, 0.8, 0.6, 0.5):
+            sample = cv2.resize(qr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            decoded = cv2.QRCodeDetector().detectAndDecode(sample)[0]
+            if decoded:
+                break
         assert decoded == url, (decoded, url)
     print(stem, "PNG + PDF + QR OK")
 

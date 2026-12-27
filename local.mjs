@@ -125,7 +125,11 @@ export function api({ seed = true, delay = 0 } = {}) {
     }
     const id = url.searchParams.get("id")?.slice(3);
     const m = members.find((r) => r.id === id);
-    if (req.method !== "PATCH" || !m) return [406, { message: "Sin filas" }];
+    if (!m) return [406, { code: "PGRST116", message: "No rows" }];
+    if (req.method === "DELETE") {
+      members.splice(members.indexOf(m), 1);
+      return [200, { id }];
+    }
     Object.assign(m, body);
     return [200, { id }];
   }
@@ -145,7 +149,7 @@ export function api({ seed = true, delay = 0 } = {}) {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Headers":
         req.headers["access-control-request-headers"] || "*",
-      "Access-Control-Allow-Methods": "GET,POST,PATCH",
+      "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE",
       "Content-Type": "application/json",
     });
     res.end(status === 204 ? undefined : JSON.stringify(data));
