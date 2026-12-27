@@ -236,16 +236,45 @@ canvas {
   background:
     radial-gradient(ellipse 70% 60% at 50% 38%, #202126, transparent) no-repeat,
     var(--black);
+  /* Logo, título, insignias y buscador se centran como un solo grupo. Con
+     min-height, si no caben, la página crece y se desplaza. */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  /* Con el borde superior de 4px, ambos lados suman lo mismo. */
+  padding-block: 52px 56px;
+}
+.home header,
+.home main {
+  width: 100%;
+  margin-block: 0;
+  padding-bottom: 0;
 }
 .home header {
   justify-content: center;
+  min-height: 0;
+}
+/* El mismo archivo del logo, usado como máscara para teñirlo de amarillo. */
+.home .brand {
+  position: relative;
+}
+.home .brand::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--yellow);
+  -webkit-mask: url("/logo.webp") center / 100% 100% no-repeat;
+  mask: url("/logo.webp") center / 100% 100% no-repeat;
+}
+.home .brand img {
+  opacity: 0;
 }
 .home nav {
   display: none;
 }
 #lookup {
   max-width: 860px;
-  margin: clamp(8px, 6vh, 72px) auto 0;
+  margin: clamp(20px, 4vh, 40px) auto 0;
   text-align: center;
 }
 #lookupTitle {
@@ -310,6 +339,11 @@ canvas {
   outline-color: #111;
   outline-offset: -6px;
 }
+/* No ocupa alto, para que el grupo no se mueva al mostrar resultados. */
+.results {
+  display: flow-root;
+  height: 0;
+}
 #suggestions {
   list-style: none;
   margin: 12px 0 0;
@@ -348,6 +382,7 @@ canvas {
 #lookupStatus {
   min-height: 1.5em;
   margin-top: 18px;
+  padding-bottom: 14px;
   color: var(--text);
   text-wrap: balance;
 }
@@ -991,9 +1026,6 @@ body:has(dialog[open]) {
   .brand img {
     width: 118px;
   }
-  .home header {
-    min-height: 84px;
-  }
   .home .brand img {
     width: 136px;
   }
@@ -1032,11 +1064,10 @@ body:has(dialog[open]) {
     min-height: 58px;
     border-radius: 14px;
   }
-  #lookup {
-    margin-top: 7vh;
-  }
-  #lookup.searching {
-    margin-top: 0;
+  /* Al escribir, el grupo sube para quedar por encima del teclado. */
+  .home:has(.searching) {
+    justify-content: flex-start;
+    padding-top: 28px;
   }
   .searching .badges {
     display: none;
