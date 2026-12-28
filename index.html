@@ -12,6 +12,11 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
+    <script>
+      // Antes de cargar la app, para que no asome el logo de la cabecera.
+      if (/^\/(ver-mi-credencial)?$/.test(location.pathname))
+        document.body.classList.add("home");
+    </script>
     <header>
       <a class="brand" href="/" aria-label="SpinOut, inicio">
         <img src="/logo.webp" width="371" height="90" alt="SpinOut" />
@@ -68,7 +73,10 @@
       </form>
 
       <section id="lookup" hidden aria-labelledby="lookupTitle">
-        <h1 id="lookupTitle">Tu membresía <em>SpinOut</em></h1>
+        <h1 id="lookupTitle">
+          Tu membresía
+          <img src="/logo-yellow.webp" width="371" height="90" alt="SpinOut" />
+        </h1>
         <div class="badges">
           <img
             src="/cards/badge-COM.webp"

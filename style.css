@@ -236,7 +236,7 @@ canvas {
   background:
     radial-gradient(ellipse 70% 60% at 50% 38%, #202126, transparent) no-repeat,
     var(--black);
-  /* Logo, título, insignias y buscador se centran como un solo grupo. Con
+  /* Título, insignias y buscador se centran como un solo grupo. Con
      min-height, si no caben, la página crece y se desplaza. */
   display: flex;
   flex-direction: column;
@@ -244,47 +244,32 @@ canvas {
   /* Con el borde superior de 4px, ambos lados suman lo mismo. */
   padding-block: 52px 56px;
 }
-.home header,
+/* El logo ya está en el título. */
+.home header {
+  display: none;
+}
 .home main {
   width: 100%;
   margin-block: 0;
   padding-bottom: 0;
 }
-.home header {
-  justify-content: center;
-  min-height: 0;
-}
-/* El mismo archivo del logo, usado como máscara para teñirlo de amarillo. */
-.home .brand {
-  position: relative;
-}
-.home .brand::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--yellow);
-  -webkit-mask: url("/logo.webp") center / 100% 100% no-repeat;
-  mask: url("/logo.webp") center / 100% 100% no-repeat;
-}
-.home .brand img {
-  opacity: 0;
-}
-.home nav {
-  display: none;
-}
 #lookup {
   max-width: 860px;
-  margin: clamp(20px, 4vh, 40px) auto 0;
+  margin: auto;
   text-align: center;
 }
 #lookupTitle {
   font-size: clamp(29px, 5.6vw, 58px);
   letter-spacing: -0.04em;
+  word-spacing: 0.05em;
   line-height: 1.1;
 }
-#lookupTitle em {
-  color: var(--yellow);
-  font-style: normal;
+/* Las letras del logo igualan la altura del texto. Su línea base está al 79,5 %
+   del alto de la imagen, por eso baja un 20,5 % (1.05em × 0.205). */
+#lookupTitle img {
+  width: auto;
+  height: 1.05em;
+  vertical-align: -0.215em;
 }
 .badges {
   display: flex;
@@ -1025,9 +1010,6 @@ body:has(dialog[open]) {
   }
   .brand img {
     width: 118px;
-  }
-  .home .brand img {
-    width: 136px;
   }
   .private .brand img {
     width: 92px;
