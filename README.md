@@ -5,7 +5,11 @@ El sitio de miembros se sirve en `https://miembros.spinoutworld.org`. El generad
 - `/` y `/ver-mi-credencial` abren el buscador público.
 - `/spinout/{uuid}` muestra la credencial, su estado y las descargas sin correo. El QR y el botón para copiar el enlace usan la URL de `config.js`.
 - La vista pública no enlaza al panel. Los administradores entran directamente a `/admin`.
-- `/admin` requiere una sesión de Supabase y `app_metadata.spinout_admin = true`. Las políticas RLS de SpinOut deben restringir el directorio y las escrituras a administradores.
+- `/admin` requiere una sesión de Supabase y uno de estos roles en `app_metadata`:
+  - `spinout_admin = true` permite ver, crear, importar y exportar.
+  - `spinout_superadmin = true` permite además editar y eliminar.
+
+El panel solo oculta los botones. Los permisos reales dependen de las políticas RLS de SpinOut, que deben limitar la lectura y el alta a los dos roles, y UPDATE y DELETE a `spinout_superadmin`. Tras cambiar un rol, la persona debe volver a iniciar sesión.
 
 ## Instalación y publicación
 
@@ -32,7 +36,7 @@ El servidor acepta hasta 30 búsquedas por minuto por dirección informada por e
 
 ## Administración
 
-La lista de miembros es la pantalla inicial. Desde cada fila se edita la membresía, se ve como la ve el miembro, se copia su enlace o se elimina tras confirmar. Eliminar borra el registro y su QR deja de funcionar. Para suspenderla sin borrarla, usa el estado Inactiva. Al volver del editor se conservan la búsqueda y la posición.
+La lista de miembros es la pantalla inicial. Se busca por nombre, número o ciudad y se filtra por categoría y estado. Desde cada fila se ve la membresía como la ve el miembro y se copia su enlace. Un superadmin también puede editarla o eliminarla tras confirmar. Eliminar borra el registro y su QR deja de funcionar. Para suspenderla sin borrarla, usa el estado Inactiva. Al volver del editor se conservan la búsqueda y la posición.
 
 Elige Nueva credencial, categoría y número con el formato SO-AAAA-NNN seguido del sufijo COM, DIG, AI o AIP. El número y la categoría quedan fijos al guardar. La foto, ciudad, fecha de vencimiento y correo son opcionales. Sin foto se muestran iniciales. Para encuadrarla, arrástrala dentro del círculo o usa las flechas del teclado. Una credencial vence tras el último día de vigencia en Lima. Sin fecha se conserva su estado registrado.
 

@@ -22,6 +22,7 @@
         <img src="/logo.webp" width="371" height="90" alt="SpinOut" />
       </a>
       <span id="area" hidden>Administración</span>
+      <span id="role" hidden></span>
       <nav>
         <a id="lookupLink" href="/" hidden>Buscar otra credencial</a>
         <button hidden id="logout" class="quiet">Cerrar sesión</button>
@@ -180,6 +181,10 @@
         </dl>
       </section>
 
+      <div id="loading" hidden aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+
       <section hidden id="admin">
         <div id="directory">
           <div class="title-row">
@@ -196,6 +201,21 @@
                 placeholder="Nombre, número o ciudad"
               />
             </div>
+            <div class="field filter">
+              <label for="filterCategory">Categoría</label>
+              <select id="filterCategory" autocomplete="off">
+                <option value="">Todas</option>
+              </select>
+            </div>
+            <div class="field filter">
+              <label for="filterStatus">Estado</label>
+              <select id="filterStatus" autocomplete="off">
+                <option value="">Todos</option>
+                <option value="ACTIVA">Activa</option>
+                <option value="INACTIVA">Inactiva</option>
+                <option value="VENCIDA">Vencida</option>
+              </select>
+            </div>
             <details id="tools">
               <summary>Exportar e importar</summary>
               <div class="menu">
@@ -207,7 +227,10 @@
               </div>
             </details>
           </div>
-          <p id="count" role="status"></p>
+          <div class="summary">
+            <p id="count" role="status"></p>
+            <button id="clear" class="quiet" hidden>Limpiar filtros</button>
+          </div>
           <ul id="list"></ul>
           <div id="empty" hidden>
             <p id="emptyText"></p>
@@ -379,6 +402,7 @@
               </fieldset>
               <div class="save-bar">
                 <p class="error" id="saveError" role="alert"></p>
+                <p class="hint" id="saveHint"></p>
                 <button class="primary" id="save">Guardar credencial</button>
               </div>
             </form>
@@ -451,9 +475,13 @@
       id="ask"
       role="alertdialog"
       aria-labelledby="askTitle"
-      aria-describedby="askText"
+      aria-describedby="askDetail askText"
     >
       <h2 id="askTitle"></h2>
+      <div id="askDetail" hidden>
+        <strong id="askName"></strong>
+        <span id="askNumber"></span>
+      </div>
       <p id="askText"></p>
       <p class="error" id="askError" role="alert"></p>
       <div class="ask-actions">

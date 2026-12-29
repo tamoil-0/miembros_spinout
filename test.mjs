@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { startLocal, admin } from "./local.mjs";
+import { startLocal, superadmin as admin } from "./local.mjs";
 
 const python = async (...args) =>
   console.log((await promisify(execFile)("python", args)).stdout.trim());
@@ -256,7 +256,8 @@ try {
   assert.equal(inserts, 1);
   const erased = "/spinout/" + page.url().split("editar=")[1];
   await page.click("#remove");
-  await text("#askTitle", "Prueba para eliminar");
+  await text("#askDetail", "Prueba para eliminar");
+  await text("#askDetail", "SO-2026-777-COM");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#ask", { state: "hidden" });
   await page.click("#back");
@@ -266,7 +267,7 @@ try {
   );
   await rows.first().locator(".delete").click();
   await page.click("#askYes");
-  await text("#askError", "sesión venció");
+  await text("#askError", "no tiene permiso");
   await page.unroute(api);
   await page.click("#askYes");
   await text("#toast", "Se eliminó");

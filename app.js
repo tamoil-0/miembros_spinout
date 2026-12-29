@@ -39,10 +39,15 @@ function explain(e) {
   if (e.code === "23505") return "Ese número de miembro ya está registrado.";
   if (offline(e))
     return "No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.";
+  // La base no devolvió ninguna fila, así que nada cambió.
   if (e.code === "PGRST116")
-    return "Ese registro ya no existe o no tienes permiso para cambiarlo. Recarga la página.";
-  if (e.status === 401 || ["42501", "PGRST301", "PGRST303"].includes(e.code))
+    return "La base no aplicó ningún cambio. La credencial ya no existe o tu cuenta no tiene permiso. Recarga la página y, si tu rol cambió hace poco, vuelve a iniciar sesión.";
+  if (e.status === 401 || ["PGRST301", "PGRST303"].includes(e.code))
     return "Tu sesión venció. Abre /admin en otra pestaña, ingresa y vuelve a intentarlo aquí.";
+  if (e.status === 403 || e.code === "42501")
+    return "La base rechazó la acción porque tu cuenta no tiene permiso. Si tu rol cambió hace poco, vuelve a iniciar sesión.";
+  if (e.code === "23514")
+    return "La base rechazó los datos. Revisa el número, la categoría y las fechas.";
   if (e.code || e.status || !e.message)
     return "No se pudo completar la operación. Inténtalo de nuevo.";
   return e.message;
@@ -59,10 +64,25 @@ const run = (fn) => async (e) => {
     fail(err);
   }
 };
-const result = ({ data, error }) => {
-  if (error) throw error;
+const result = ({ data, error, status }) => {
+  // Los errores de la tabla no traen el código HTTP. Los de acceso, sí.
+  if (error) throw Object.assign(error, { status: error.status ?? status });
   return data;
 };
+// Con RLS, una acción sin permiso no da error: devuelve [] y nada cambia.
+const confirmed = (response) => {
+  if (result(response)?.length !== 1) throw { code: "PGRST116" };
+};
+// Solo decide qué se muestra. Los permisos reales los aplican las políticas RLS.
+let superadmin = false;
+function setRole(metadata) {
+  superadmin = metadata?.spinout_superadmin === true;
+  if (!superadmin && metadata?.spinout_admin !== true) return false;
+  $("role").textContent = superadmin ? "Superadmin" : "Admin";
+  $("role").classList.toggle("super", superadmin);
+  $("role").hidden = false;
+  return true;
+}
 const number = /^SO-[0-9]{4}-[0-9]{3}-([A-Z]+)$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const day = /^\d{4}-\d{2}-\d{2}$/;
@@ -188,12 +208,15 @@ $("viewer").onclick = (e) => {
 };
 
 // Con action, la ventana espera el resultado y muestra ahí mismo un posible error.
-function ask({ title, text, yes, no, danger, action }) {
+function ask({ title, text, member, yes, no, danger, action }) {
   const dialog = $("ask");
   let accepted = false,
     busy = false;
   $("askTitle").textContent = title;
   $("askText").textContent = text;
+  $("askDetail").hidden = !member;
+  $("askName").textContent = member?.full_name || "";
+  $("askNumber").textContent = member?.member_number || "";
   $("askError").textContent = "";
   $("askYes").textContent = yes;
   $("askYes").className = danger ? "danger" : "primary";
@@ -504,14 +527,28 @@ function lockIdentity() {
   for (const input of $("categories").querySelectorAll("input"))
     input.disabled = editing;
   fields.member_number.readOnly = editing;
+  // Un admin puede crear, pero lo guardado solo lo cambia un superadmin.
+  const locked = editing && !superadmin;
+  for (const group of form.querySelectorAll("fieldset"))
+    group.disabled = locked;
+  form.querySelector(".save-bar").hidden = locked;
+  $("saveHint").textContent = superadmin
+    ? ""
+    : "Revisa los datos. Después de guardar, solo un superadmin podrá cambiarlos.";
+  if (locked) {
+    source = null;
+    showPhoto();
+  }
   $("numberHint").textContent = editing
     ? "La categoría y el número no se pueden cambiar."
     : "La categoría y el número quedan fijos al guardar.";
-  $("editorTitle").textContent = editing
-    ? "Editar credencial"
-    : "Nueva credencial";
+  $("editorTitle").textContent = locked
+    ? "Credencial"
+    : editing
+      ? "Editar credencial"
+      : "Nueva credencial";
   $("save").textContent = editing ? "Guardar cambios" : "Guardar credencial";
-  $("remove").hidden = !editing;
+  $("remove").hidden = !editing || !superadmin;
 }
 function open(m) {
   form.reset();
@@ -531,7 +568,7 @@ function open(m) {
   setMode(false);
   baseline = snapshot(current());
   refreshState();
-  if (photo)
+  if (photo && superadmin)
     load(photo)
       .then((img) => {
         if (id !== m.id || source || photo !== m.photo) return;
@@ -588,7 +625,7 @@ form.onchange = run((e) => {
 });
 form.onsubmit = async (e) => {
   e.preventDefault();
-  if (saving) return;
+  if (saving || (editing && !superadmin)) return;
   tidyNumber();
   const m = current();
   const errors = fieldErrors(m);
@@ -605,12 +642,10 @@ form.onsubmit = async (e) => {
     validate(m);
     const { id: uid, member_number, category, ...changes } = m;
     if (db)
-      result(
+      confirmed(
         await (
           update ? table().update(changes).eq("id", uid) : table().insert(m)
-        )
-          .select("id")
-          .single(),
+        ).select("id"),
       );
     if (update)
       members = members.map((r) => (r.id === uid ? { ...r, ...m } : r));
@@ -620,7 +655,11 @@ form.onsubmit = async (e) => {
       editing = true;
       baseline = snapshot(m);
       if (location.hash === "#nueva")
-        history.replaceState(null, "", (here = "#editar=" + uid));
+        history.replaceState(
+          null,
+          "",
+          (here = (superadmin ? "#editar=" : "#credencial=") + uid),
+        );
       if (!dirty()) {
         $("doneTitle").textContent = update
           ? "Cambios guardados"
@@ -639,6 +678,8 @@ form.onsubmit = async (e) => {
     $("save").removeAttribute("aria-busy");
     lockIdentity();
     refreshState();
+    // El botón de guardar desaparece y se llevaría el foco.
+    if (editing && !superadmin) $("editorTitle").focus({ preventScroll: true });
   }
 };
 for (const k of ["png", "pdf"])
@@ -654,18 +695,16 @@ for (const k of ["png", "pdf"])
     }
   });
 async function remove(m) {
+  if (!superadmin) return;
   const gone = await ask({
-    title: "¿Eliminar a " + m.full_name + "?",
-    text:
-      "Se borrará la credencial " +
-      m.member_number +
-      " y su QR dejará de funcionar. No se puede deshacer. Si solo quieres suspenderla, cambia su estado a Inactiva.",
+    title: "¿Eliminar esta credencial?",
+    member: m,
+    text: "Se borrará el registro y su QR dejará de funcionar. No se puede deshacer. Si solo quieres suspenderla, cambia su estado a Inactiva.",
     yes: "Eliminar",
     no: "Cancelar",
     danger: true,
     action: async () => {
-      if (db)
-        result(await table().delete().eq("id", m.id).select("id").single());
+      if (db) confirmed(await table().delete().eq("id", m.id).select("id"));
     },
   });
   if (!gone) return;
@@ -692,14 +731,18 @@ function element(tag, className, text) {
 function render() {
   const q = plain($("search").value);
   const code = q.replace(/[\s-]/g, "");
+  const category = $("filterCategory").value,
+    wanted = $("filterStatus").value;
   const found = members.filter(
     (m) =>
-      !q ||
-      [m.full_name, m.city, categories[m.category]].some((v) =>
-        plain(v).includes(q),
-      ) ||
-      plain(memberStatus(m)).startsWith(q) ||
-      (code && plain(m.member_number).replace(/-/g, "").includes(code)),
+      (!category || m.category === category) &&
+      (!wanted || memberStatus(m) === wanted) &&
+      (!q ||
+        [m.full_name, m.city, categories[m.category]].some((v) =>
+          plain(v).includes(q),
+        ) ||
+        plain(memberStatus(m)).startsWith(q) ||
+        (code && plain(m.member_number).replace(/-/g, "").includes(code))),
   );
   $("list").replaceChildren(
     ...found.map((m) => {
@@ -735,16 +778,20 @@ function render() {
       const status = memberStatus(m);
       const state = element(
         "span",
-        "status" + (status === "ACTIVA" ? " active" : ""),
+        "status " + status.toLowerCase(),
         status[0] + status.slice(1).toLowerCase(),
       );
       const actions = element("div", "row-actions", "");
       for (const [name, label, action] of [
-        ["edit", "Editar", () => (location.hash = "editar=" + m.id)],
+        superadmin && [
+          "edit",
+          "Editar",
+          () => (location.hash = "editar=" + m.id),
+        ],
         ["view", "Ver", run(() => openViewer(publicCard(m), true))],
         ["copy", "Copiar enlace", (e) => copyLink(e.currentTarget, url(m.id))],
-        ["delete", "Eliminar", run(() => remove(m))],
-      ]) {
+        superadmin && ["delete", "Eliminar", run(() => remove(m))],
+      ].filter(Boolean)) {
         const button = element("button", name, label);
         button.setAttribute("aria-description", m.full_name);
         if (name === "delete") button.classList.add("danger");
@@ -756,24 +803,27 @@ function render() {
     }),
   );
   const total = members.length;
+  const filtered = !!(q || category || wanted);
+  $("clear").hidden = !filtered || !found.length;
   $("count").textContent = !total
     ? ""
-    : q
+    : filtered
       ? found.length + " de " + total + (total === 1 ? " miembro" : " miembros")
       : total + (total === 1 ? " miembro" : " miembros");
   $("empty").hidden = found.length > 0;
   $("emptyText").textContent = total
-    ? "Ningún miembro coincide con la búsqueda."
+    ? "Ningún miembro coincide con la búsqueda y los filtros."
     : "Todavía no hay miembros registrados.";
   $("emptyAction").textContent = total
-    ? "Borrar búsqueda"
+    ? "Limpiar filtros"
     : "Crear la primera credencial";
   for (const k of ["excel", "backup", "zip"]) $(k).disabled = !total;
 }
 $("search").oninput = render;
-$("emptyAction").onclick = () => {
+$("filterCategory").onchange = $("filterStatus").onchange = render;
+$("clear").onclick = $("emptyAction").onclick = () => {
   if (!members.length) return (location.hash = "nueva");
-  $("search").value = "";
+  $("search").value = $("filterCategory").value = $("filterStatus").value = "";
   render();
   $("search").focus();
 };
@@ -809,10 +859,15 @@ async function route() {
     if (!want) await route();
     return;
   }
-  const uid = want.match(/^#editar=(.+)$/)?.[1];
+  const [, mode, uid] = want.match(/^#(editar|credencial)=(.+)$/) || [];
   const member = members.find((m) => m.id === uid);
-  if (want && want !== "#nueva" && !member) {
-    notice("No encontramos esa credencial en la lista.");
+  const forbidden = mode === "editar" && !superadmin;
+  if (want && want !== "#nueva" && (!member || forbidden)) {
+    notice(
+      forbidden
+        ? "Solo un superadmin puede editar credenciales."
+        : "No encontramos esa credencial en la lista.",
+    );
     history.replaceState(null, "", location.pathname);
     here = null;
     return route();
@@ -822,12 +877,11 @@ async function route() {
   here = want;
   $("directory").hidden = !!want;
   $("workspace").hidden = !want;
-  document.title = want
-    ? (member ? "Editar credencial" : "Nueva credencial") + " · SpinOut"
-    : "Miembros · SpinOut";
+  if (!want) document.title = "Miembros · SpinOut";
   if (want) {
     notice(demo ? "Prueba local. Los datos se pierden al recargar." : "");
     const ready = open(member);
+    document.title = $("editorTitle").textContent + " · SpinOut";
     scrollTo(0, 0);
     $("editorTitle").focus({ preventScroll: true });
     await ready;
@@ -895,7 +949,12 @@ $("file").onchange = run(async () => {
       yes: "Importar",
       no: "Cancelar",
       action: async () => {
-        if (db) result(await table().insert(batch));
+        if (!db) return;
+        const rows = result(await table().insert(batch).select("id"));
+        if (rows?.length !== batch.length)
+          throw Error(
+            "La base no confirmó todos los registros. Recarga la página y revisa la lista antes de reintentar.",
+          );
       },
     }))
   )
@@ -1083,7 +1142,8 @@ async function start() {
   document.title = "Administración · SpinOut";
   document.body.classList.add("private");
   $("area").hidden = false;
-  if (!demo) {
+  if (demo) setRole({ spinout_superadmin: true });
+  else {
     if (!db) throw Error("Falta configurar Supabase.");
     const { session } = result(await db.auth.getSession());
     if (!session) {
@@ -1092,6 +1152,7 @@ async function start() {
     }
     $("logout").hidden = false;
     notice("Cargando miembros…");
+    $("loading").hidden = false;
     const { data, error } = await db.auth.getUser();
     if (error && !offline(error) && [401, 403].includes(error.status)) {
       // La sesión guardada ya no es válida.
@@ -1101,7 +1162,7 @@ async function start() {
       $("login").hidden = false;
       return;
     }
-    if (!error && data.user.app_metadata.spinout_admin !== true)
+    if (!error && !setRole(data.user.app_metadata))
       throw Error(
         "Esta cuenta no tiene acceso administrativo. Cierra sesión e ingresa con otra.",
       );
@@ -1126,7 +1187,8 @@ async function start() {
       (b.created_at || "").localeCompare(a.created_at || ""),
     );
     notice("");
-  } else notice("Prueba local. Los datos se pierden al recargar.");
+  }
+  if (demo) notice("Prueba local. Los datos se pierden al recargar.");
   for (const [code, label] of Object.entries(categories)) {
     const option = document.createElement("label");
     const input = document.createElement("input");
@@ -1139,10 +1201,14 @@ async function start() {
     mark.alt = "";
     option.append(input, mark, label.replace("SpinOut ", ""));
     $("categories").append(option);
+    $("filterCategory").add(new Option(label.replace("SpinOut ", ""), code));
   }
+  $("loading").hidden = true;
   $("admin").hidden = false;
   render();
   window.addEventListener("hashchange", () => route().catch(fail));
   await route();
 }
-start().catch(fail);
+start()
+  .catch(fail)
+  .finally(() => ($("loading").hidden = true));

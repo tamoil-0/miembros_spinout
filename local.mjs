@@ -6,12 +6,18 @@ import { pathToFileURL } from "node:url";
 import { createServer } from "vite";
 
 export const admin = { email: "admin@example.org", password: "local-spinout" };
+export const superadmin = {
+  email: "superadmin@example.org",
+  password: "local-spinout",
+};
 
 const samples = [
   ["Ángela Núñez Prueba", "COM", "Lima, Perú", "ACTIVA", null],
   ["Luz Díaz Ficticia", "DIG", "Arequipa, Perú", "ACTIVA", "2099-12-31"],
   ["Bruno Ejemplo Salas", "AI", "Cusco, Perú", "INACTIVA", null],
   ["Sara Álvarez Demo", "AIP", null, "ACTIVA", "2026-01-31"],
+  ["Mateo Ensayo Ríos", "COM", "Trujillo, Perú", "ACTIVA", null],
+  ["Elena Muestra Paz", "DIG", "Bogotá, Colombia", "INACTIVA", null],
 ].map(([full_name, category, city, status, expires_on], i) => ({
   id: `00000000-0000-4000-8000-00000000000${i + 1}`,
   member_number: `SO-2026-90${i + 1}-${category}`,
@@ -35,17 +41,23 @@ const key = (t) =>
 
 export function api({ seed = true, delay = 0 } = {}) {
   const members = seed ? structuredClone(samples) : [];
-  const user = {
-    id: randomUUID(),
-    aud: "authenticated",
-    role: "authenticated",
-    email: admin.email,
-    app_metadata: { spinout_admin: true },
-    user_metadata: {},
-  };
-  const token = [{ alg: "HS256", typ: "JWT" }, { sub: user.id, exp: 4e9 }, {}]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .join(".");
+  const accounts = [
+    [admin, { spinout_admin: true }],
+    [superadmin, { spinout_admin: true, spinout_superadmin: true }],
+  ].map(([login, app_metadata]) => {
+    const user = {
+      id: randomUUID(),
+      aud: "authenticated",
+      role: "authenticated",
+      email: login.email,
+      app_metadata,
+      user_metadata: {},
+    };
+    const token = [{ alg: "HS256", typ: "JWT" }, { sub: user.id, exp: 4e9 }, {}]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+      .join(".");
+    return { login, user, token };
+  });
 
   function check(m) {
     if (
@@ -80,8 +92,13 @@ export function api({ seed = true, delay = 0 } = {}) {
   }
   function answer(req, url, body) {
     const path = url.pathname;
-    if (path === "/auth/v1/token")
-      return body.email === admin.email && body.password === admin.password
+    if (path === "/auth/v1/token") {
+      const { user, token } =
+        accounts.find(
+          ({ login }) =>
+            login.email === body.email && login.password === body.password,
+        ) || {};
+      return user
         ? [
             200,
             {
@@ -96,9 +113,13 @@ export function api({ seed = true, delay = 0 } = {}) {
             400,
             { error_code: "invalid_credentials", msg: "Invalid credentials" },
           ];
+    }
     if (path === "/auth/v1/logout") return [204];
-    const signed = req.headers.authorization === "Bearer " + token;
-    if (path === "/auth/v1/user") return signed ? [200, user] : [401, {}];
+    const signed = accounts.find(
+      ({ token }) => req.headers.authorization === "Bearer " + token,
+    );
+    if (path === "/auth/v1/user")
+      return signed ? [200, signed.user] : [401, {}];
     if (path === "/rest/v1/rpc/search_spinout_members")
       return [200, search(body)];
     if (path === "/rest/v1/rpc/get_spinout_member") {
@@ -121,17 +142,20 @@ export function api({ seed = true, delay = 0 } = {}) {
       }
       const created_at = new Date().toISOString();
       members.push(...batch.map((m) => ({ ...m, created_at })));
-      return [201, { id: batch[0].id }];
+      return [201, batch.map(({ id }) => ({ id }))];
     }
     const id = url.searchParams.get("id")?.slice(3);
-    const m = members.find((r) => r.id === id);
-    if (!m) return [406, { code: "PGRST116", message: "No rows" }];
+    // Como con RLS, sin permiso la acción no encuentra ninguna fila.
+    const m =
+      signed.user.app_metadata.spinout_superadmin &&
+      members.find((r) => r.id === id);
+    if (!m) return [200, []];
     if (req.method === "DELETE") {
       members.splice(members.indexOf(m), 1);
-      return [200, { id }];
+      return [200, [{ id }]];
     }
     Object.assign(m, body);
-    return [200, { id }];
+    return [200, [{ id }]];
   }
   return createHttp(async (req, res) => {
     let text = "";
@@ -189,5 +213,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     cacheDir: "test-output/.vite-local",
   });
   console.log(`Buscador  ${url}\nPanel     ${url}admin`);
-  console.log(`Acceso    ${admin.email} / ${admin.password}`);
+  for (const { email, password } of [admin, superadmin])
+    console.log(`Acceso    ${email} / ${password}`);
 }
