@@ -74,7 +74,7 @@ export async function exportAll(records, type) {
       m.city,
       m.email,
       "",
-      { text: "Verificar", hyperlink: url(m.id) },
+      { text: "Verificar", hyperlink: url(m.member_number) },
       m.expires_on,
     ]);
     thumb.getContext("2d").drawImage(await draw(canvas, m), 0, 0, 540, 364);

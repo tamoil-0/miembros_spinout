@@ -125,7 +125,9 @@ export async function draw(c, m) {
     );
   }
   g.restore();
-  const qr = QRCode.create(url(m.id), { errorCorrectionLevel: "M" }).modules;
+  const qr = QRCode.create(url(m.member_number), {
+    errorCorrectionLevel: "M",
+  }).modules;
   g.resetTransform();
   const step = Math.floor(452 / (qr.size + 8));
   g.fillStyle = "#090909";

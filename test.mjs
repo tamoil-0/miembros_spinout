@@ -180,6 +180,7 @@ try {
     await shot(i + "-lista");
   }
   assert.notEqual(...urls);
+  assert(urls[0].endsWith("/spinout/SO-2026-001-COM"));
   await writeFile(dir + "urls.json", JSON.stringify(urls));
 
   // Buscar en la lista, ver como miembro, copiar y volver al mismo lugar
@@ -324,7 +325,7 @@ try {
   assert(urls[0].endsWith(new URL(page.url()).pathname));
   await text("#publicCity", "Tacna, Perú");
   await fits();
-  await page.click("#enlarge");
+  await page.click("#verify canvas");
   await page.waitForSelector("#viewer[open]");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#viewer", { state: "hidden" });

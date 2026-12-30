@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "node test.mjs && node test-roles.mjs",
+    "test": "node test.mjs && node test-roles.mjs && node test-enlaces.mjs",
     "dev": "vite",
     "local": "node local.mjs",
     "build": "vite build",

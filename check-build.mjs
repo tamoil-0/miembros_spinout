@@ -94,7 +94,8 @@ try {
     if (q === "cuota") return route.fulfill({ status: 429, json: {} });
     if (q === "lento") await new Promise((resolve) => setTimeout(resolve, 800));
     if (
-      [code, "so2026009com", "sO 2026-009 coM"].includes(q) ||
+      /^SO-2026-009-(COM|DIG|AI|AIP)$/.test(q) ||
+      ["so2026009com", "sO 2026-009 coM"].includes(q) ||
       (open && q === name)
     )
       return route.fulfill({ json: { id } });
@@ -129,7 +130,13 @@ try {
   }
   const result = async () => {
     await page.waitForSelector("#verify");
-    assert.equal(new URL(page.url()).pathname, new URL(url(id)).pathname);
+    const number = code.replace("COM", category);
+    await page.waitForFunction(
+      (n) => document.title === n + " · SpinOut",
+      number,
+    );
+    // Aunque se entre con el id, la dirección termina con el código.
+    assert.equal(new URL(page.url()).pathname, new URL(url(number)).pathname);
     assert.equal(
       await page.getAttribute("meta[name=robots]", "content"),
       "noindex",
@@ -197,11 +204,14 @@ try {
     await result();
   }
   await capture("result-desktop");
-  await page.click("#copyLink");
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "share", { value: undefined }),
+  );
+  await page.click("#share");
   await page.waitForSelector("text=Enlace copiado");
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
-    url(id),
+    url(code),
   );
   for (const [button, ext] of [
     ["getCard", "png"],
@@ -214,7 +224,7 @@ try {
     assert.equal(file.suggestedFilename(), code + "." + ext);
     await file.saveAs(join(temp, "public." + ext));
   }
-  execFileSync("python", ["verify.py", temp, url(id)], { stdio: "inherit" });
+  execFileSync("python", ["verify.py", temp, url(code)], { stdio: "inherit" });
   await page.setViewportSize({ width: 390, height: 844 });
   await lookup();
   await capture("lookup-mobile");

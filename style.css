@@ -412,6 +412,10 @@ canvas {
   justify-content: center;
   gap: 10px;
 }
+.actions > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 #feedback {
   color: var(--yellow);
   font-size: 14px;
@@ -1158,10 +1162,9 @@ body:has(dialog[open]) {
     grid-template-columns: 1fr 1fr;
     width: 100%;
   }
-  #getCard {
-    grid-column: 1/-1;
-  }
-  #share[hidden] + #enlarge {
+  #getPdf,
+  #viewerPdf,
+  #viewerOpen {
     grid-column: 1/-1;
   }
   .toolbar {
@@ -1250,6 +1253,7 @@ body:has(dialog[open]) {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+  #verify .actions > *,
   #viewerActions > * {
     padding-inline: 8px;
     font-size: 14px;

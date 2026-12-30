@@ -126,6 +126,17 @@ async function copyLink(button, link) {
   button.timer = setTimeout(() => (button.textContent = label), 4000);
 }
 
+// Sin menú de compartir en el navegador, se copia el enlace.
+async function share(button, { member_number }) {
+  const link = url(member_number);
+  if (!navigator.share) return copyLink(button, link);
+  try {
+    await navigator.share({ title: member_number + " · SpinOut", url: link });
+  } catch (e) {
+    if (e.name !== "AbortError") await copyLink(button, link);
+  }
+}
+
 function toast(text) {
   const node = $("toast");
   node.textContent = text;
@@ -192,8 +203,8 @@ async function openViewer(record, actions) {
             "No pudimos preparar la descarga. Inténtalo de nuevo.";
         });
       };
-    $("viewerCopy").onclick = () => copyLink($("viewerCopy"), url(record.id));
-    $("viewerOpen").href = pageUrl(record.id);
+    $("viewerShare").onclick = () => share($("viewerShare"), record);
+    $("viewerOpen").href = pageUrl(record.member_number);
     // Sin base de datos no existe una página pública que abrir.
     $("viewerOpen").hidden = demo;
   }
@@ -374,7 +385,7 @@ function refreshState() {
       : "Sin guardar";
   $("saved").classList.toggle("dirty", changed);
   $("viewPublic").hidden = !ready || demo;
-  if (ready) $("viewPublic").href = pageUrl(id);
+  if (ready) $("viewPublic").href = pageUrl(current().member_number);
   else $("viewPublic").removeAttribute("href");
   for (const k of ["png", "pdf"]) $(k).disabled = !ready;
   $("pendingHint").textContent = ready
@@ -716,7 +727,8 @@ async function remove(m) {
   toast("Se eliminó la credencial de " + m.full_name + ".");
 }
 $("remove").onclick = run(() => remove(members.find((m) => m.id === id)));
-$("doneCopy").onclick = () => copyLink($("doneCopy"), url(id));
+$("doneCopy").onclick = () =>
+  copyLink($("doneCopy"), url(current().member_number));
 
 /* Lista */
 
@@ -789,7 +801,11 @@ function render() {
           () => (location.hash = "editar=" + m.id),
         ],
         ["view", "Ver", run(() => openViewer(publicCard(m), true))],
-        ["copy", "Copiar enlace", (e) => copyLink(e.currentTarget, url(m.id))],
+        [
+          "copy",
+          "Copiar enlace",
+          (e) => copyLink(e.currentTarget, url(m.member_number)),
+        ],
         superadmin && ["delete", "Eliminar", run(() => remove(m))],
       ].filter(Boolean)) {
         const button = element("button", name, label);
@@ -1040,18 +1056,56 @@ $("logout").onclick = run(async () => {
 
 /* Página pública de una membresía */
 
-async function showMembership() {
-  document.title = "Verificación de membresía · SpinOut";
-  const uid = path.match(/^\/spinout\/([^/]+)$/)?.[1];
-  if (!db || !uuid.test(uid || ""))
-    throw Error("Enlace inválido. Escanea el QR de la credencial.");
-  notice("Consultando la membresía…");
-  const { data: m, error } = await db.rpc("get_spinout_member", { p_id: uid });
+// Leer el código de la dirección aunque llegue en minúsculas o sin guiones.
+function codeFrom(ref) {
+  const parts = ref
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .match(/^SO(\d{4})(\d{3})(COM|DIG|AIP|AI)$/);
+  return parts && ["SO", ...parts.slice(1)].join("-");
+}
+async function publicCall(name, params) {
+  const { data, error, status } = await db.rpc(name, params);
   if (error)
-    throw Object.assign(Error("No pudimos verificar la membresía."), {
-      retry: true,
+    throw Object.assign(
+      Error(
+        status === 429
+          ? "Hay demasiadas consultas en este momento. Espera un minuto y vuelve a intentarlo."
+          : "No pudimos verificar la membresía.",
+      ),
+      { retry: true },
+    );
+  return data;
+}
+async function showMembership() {
+  document.title = "Credencial · SpinOut";
+  const ref = path.match(/^\/spinout\/([^/]+)$/)?.[1] || "";
+  const code = codeFrom(ref);
+  if (!db || !(code || uuid.test(ref)))
+    throw Error(
+      "Este enlace no es válido. Revisa el código, por ejemplo SO-2026-009-COM, o escanea el QR de la credencial.",
+    );
+  notice("Consultando la membresía…");
+  let uid = ref;
+  if (code) {
+    const found = await publicCall("search_spinout_members", {
+      p_query: code,
+      p_open: true,
     });
+    uid = found?.id;
+    if (!uid)
+      throw Error(
+        "No encontramos ninguna credencial con el código " +
+          code +
+          ". Revisa que esté bien escrito.",
+      );
+  }
+  const m = await publicCall("get_spinout_member", { p_id: uid });
   if (!m) throw Error("Membresía no encontrada.");
+  document.title = m.member_number + " · SpinOut";
+  // Un enlace antiguo, con el id, pasa a mostrar la dirección con el código.
+  const address = new URL(url(m.member_number)).pathname;
+  if (location.pathname !== address) history.replaceState(null, "", address);
   const status = memberStatus(m);
   $("state").classList.toggle("active", status === "ACTIVA");
   $("state").textContent =
@@ -1074,8 +1128,7 @@ async function showMembership() {
   $("publicCity").textContent = m.city?.trim() || "";
   $("place").hidden = !$("publicCity").textContent;
   const canvas = await draw(document.createElement("canvas"), safe);
-  const enlarge = () => openViewer(safe).catch(fail);
-  visible.onclick = $("enlarge").onclick = enlarge;
+  visible.onclick = () => openViewer(safe).catch(fail);
   for (const [button, type] of [
     ["getCard", "png"],
     ["getPdf", "pdf"],
@@ -1090,23 +1143,7 @@ async function showMembership() {
       }
     };
   }
-  const link = url(uid);
-  $("copyLink").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      $("feedback").textContent = "Enlace copiado";
-    } catch {
-      $("feedback").textContent = "Copia este enlace " + link;
-    }
-  };
-  $("share").hidden = !navigator.share;
-  $("share").onclick = async () => {
-    try {
-      await navigator.share({ title: document.title, url: link });
-    } catch (e) {
-      if (e.name !== "AbortError") $("feedback").textContent = link;
-    }
-  };
+  $("share").onclick = () => share($("share"), safe);
   notice("");
   $("verify").hidden = false;
   paint(visible, canvas);

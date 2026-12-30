@@ -3,7 +3,8 @@
 El sitio de miembros se sirve en `https://miembros.spinoutworld.org`. El generador de IRF está en un repositorio independiente.
 
 - `/` y `/ver-mi-credencial` abren el buscador público.
-- `/spinout/{uuid}` muestra la credencial, su estado y las descargas sin correo. El QR y el botón para copiar el enlace usan la URL de `config.js`.
+- `/spinout/{código}`, por ejemplo `/spinout/SO-2026-009-COM`, muestra la credencial, su estado y las descargas sin correo. El QR y los enlaces usan la URL de `config.js`.
+- `/spinout/{uuid}` es la dirección de los QR y enlaces antiguos. Sigue funcionando y cambia a la del código.
 - La vista pública no enlaza al panel. Los administradores entran directamente a `/admin`.
 - `/admin` requiere una sesión de Supabase y uno de estos roles en `app_metadata`:
   - `spinout_admin = true` permite ver, crear, importar y exportar.
@@ -32,7 +33,7 @@ No subas el PDF de referencia, credenciales personales, respaldos ni archivos de
 
 La búsqueda usa `search_spinout_members` con POST. Admite el código completo sin espacios ni guiones. Por nombre devuelve como máximo cinco sugerencias con solo nombre y categoría. Al elegir o confirmar un nombre completo único devuelve un UUID. Cuando el nombre normalizado se repite, se requiere el código.
 
-El servidor acepta hasta 30 búsquedas por minuto por dirección informada por el proxy de Supabase. Sin cabeceras de IP, la cuota es compartida. Los contadores usan hashes por minuto y se depuran con las siguientes búsquedas. No se guardan consultas. La verificación por QR continúa usando `get_spinout_member`.
+El servidor acepta hasta 30 búsquedas por minuto por dirección informada por el proxy de Supabase. Sin cabeceras de IP, la cuota es compartida. Los contadores usan hashes por minuto y se depuran con las siguientes búsquedas. No se guardan consultas. La página de una credencial resuelve el código con `search_spinout_members`, por lo que cuenta en esa cuota, y luego usa `get_spinout_member`. Los enlaces antiguos solo usan `get_spinout_member`.
 
 ## Administración
 
